@@ -5,11 +5,14 @@ Version **2.1.0** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePacer
 
 > Privates Projekt. Alle Rechte vorbehalten (siehe [Lizenz](#lizenz)).
 
+![Übersicht](docs/screenshots/01-uebersicht.png)
+
 ---
 
 ## Inhalt
 
 - [Funktionen](#funktionen)
+- [Screenshots](#screenshots)
 - [Voraussetzungen](#voraussetzungen)
 - [Installation (Endnutzer)](#installation-endnutzer)
 - [Bedienung in Kürze](#bedienung-in-kürze)
@@ -40,6 +43,25 @@ Menü der App, gegliedert nach Zweck:
 | | **Protokoll** | Was die App in dieser Sitzung getan hat |
 
 Dazu: globale Tastenkürzel (auch im Spiel), Infobereich-Symbol, Selbsttest-Modus.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/09-gesamttest.png" width="420" alt="Gesamttest"><br><sub>Gesamttest</sub></td>
+    <td><img src="docs/screenshots/10-messung-optimal.png" width="420" alt="Messung &amp; Optimal"><br><sub>Messung &amp; Optimal</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/11-headset-test.png" width="420" alt="Headset-Test"><br><sub>Headset-Test</sub></td>
+    <td><img src="docs/screenshots/05-feinabstimmung.png" width="420" alt="Feinabstimmung"><br><sub>Feinabstimmung</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/06-foveated-rendering.png" width="420" alt="Foveated Rendering"><br><sub>Foveated Rendering</sub></td>
+    <td><img src="docs/screenshots/13-sicherungen.png" width="420" alt="Sicherungen"><br><sub>Sicherungen</sub></td>
+  </tr>
+</table>
+
+Alle Seiten: [docs/BEDIENUNG.md](docs/BEDIENUNG.md)
 
 ## Voraussetzungen
 
