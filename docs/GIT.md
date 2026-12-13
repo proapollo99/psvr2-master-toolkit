@@ -12,7 +12,7 @@ Move-Item "$env:TEMP\pmt\.git" .git
 Remove-Item "$env:TEMP\pmt" -Recurse -Force
 git config --global --add safe.directory 'D:/root/+/PSVR2-FramePacer'
 git reset                                                   # Index = GitHub-Stand, Dateien bleiben
-git restore LICENSE README.md CHANGELOG.md docs             # Doku/Lizenz aus GitHub holen
+git restore README.md CHANGELOG.md docs             # Doku/Lizenz aus GitHub holen
 git status                                                  # zeigt nur echte lokale Änderungen
 ```
 
