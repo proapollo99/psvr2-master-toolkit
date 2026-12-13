@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>PSVR2-Master-Toolkit</AssemblyName>
+    <RootNamespace>FramePacer.App</RootNamespace>
+    <Product>PSVR2 Master Toolkit</Product>
+    <Title>PSVR2 Master Toolkit</Title>
+    <Authors>U.Meder</Authors>
+    <Company>U.Meder</Company>
+    <Copyright>© 2026 U.Meder – PSVR2 Master Toolkit</Copyright>
+    <AssemblyTitle>PSVR2 Master Toolkit</AssemblyTitle>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>de</SatelliteResourceLanguages>
+    <Version>2.1.0</Version>
+    <!-- Installer legt eine eigene .NET-Laufzeit in App\dotnet ab (kein Download noetig); fehlt sie, gilt die installierte -->
+    <AppHostDotNetSearch>AppRelative;Global;EnvironmentVariable</AppHostDotNetSearch>
+    <AppHostRelativeDotNet>dotnet</AppHostRelativeDotNet>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WinForms nur fuer das Infobereich-Symbol: keine globalen Usings, damit WPF-Typen eindeutig bleiben -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Gemeinsame OpenVR-Anbindung (auch von der Konsolenversion genutzt) -->
+    <Compile Include="..\OpenVRBridge.cs" Link="Core\OpenVRBridge.cs" />
+    <Resource Include="app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Dateien des Mixed-Reality-Layers (aus mr-demo, per cmake gebaut) neben die App legen; fehlen sie, baut die App trotzdem -->
+    <None Include="..\mr-demo\build\layer\Release\XR_APILAYER_mr_region.dll;..\mr-demo\build\layer\Release\XR_APILAYER_mr_region.json;..\mr-demo\build\layer\Release\openvr_api.dll" Link="MixedReality\bin\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\mr-demo\build\layer\Release\XR_APILAYER_mr_region.dll')" />
+  </ItemGroup>
+
+</Project>

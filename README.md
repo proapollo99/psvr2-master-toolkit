@@ -1,0 +1,141 @@
+# PSVR2 Master Toolkit
+
+Windows-App zum **Einstellen, Prüfen und Messen der PlayStation VR2 am PC** (SteamVR + PS VR2 PC-Adapter).
+Version **2.1.0** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePacer*
+
+> Privates Repository. Lizenz: siehe [Lizenz](#lizenz).
+
+---
+
+## Inhalt
+
+- [Funktionen](#funktionen)
+- [Voraussetzungen](#voraussetzungen)
+- [Installation (Endnutzer)](#installation-endnutzer)
+- [Bedienung in Kürze](#bedienung-in-kürze)
+- [Projektaufbau](#projektaufbau)
+- [Bauen & Testen](#bauen--testen)
+- [Weitere Dokumentation](#weitere-dokumentation)
+- [Lizenz](#lizenz)
+
+## Funktionen
+
+Menü der App, gegliedert nach Zweck:
+
+| Gruppe | Seite | Zweck |
+|---|---|---|
+| Start | **Übersicht** | Aktueller Zustand von SteamVR, Brille und PC |
+| Einstellen | **SteamVR & Brille** | Bildrate, Auflösung, Zwischenbilder (Motion Smoothing), Standby – global |
+| | **Spiele** | Eigene Bildrate, Auflösung und Motion Smoothing pro Spiel |
+| | **Einrichtung** | Zentrieren, Höhe, Raum- und Blick-Kalibrierung |
+| | **Feinabstimmung** | Controller-Empfindlichkeit, Zitterfilter, Finger, Vibration |
+| | **Foveated Rendering** | Scharf nur dort rendern, wo man hinschaut (Eye-Tracking + Variable Rate Shading) |
+| | **Mixed Reality (Versuch)** | Kamerabild an gewählten Stellen ins Spiel einblenden – experimentell |
+| | **System** | Windows, NVIDIA-Treiber, SteamVR-Dienst; erkennt ersetzten Toolkit-Treiber |
+| Prüfen & Messen | **Gesamttest** | Ein Knopf: alle Prüfungen nacheinander, klares Ergebnis |
+| | **Messung & Optimal** | Echte Frame-Zeiten aus SteamVR messen, Hz/Auflösung pro Spiel anpassen |
+| | **Headset-Test** | Anschluss, Sensoren, Display, Vibration, Eye-Tracking, Tracking |
+| | **Controller-Test** | Verbindungs- und Tracking-Abbrüche der Sense-Controller finden |
+| Verwalten | **Sicherungen** | Automatische Sicherung vor jeder Änderung, jeder Stand wiederherstellbar |
+| | **Protokoll** | Was die App in dieser Sitzung getan hat |
+
+Dazu: globale Tastenkürzel (auch im Spiel), Infobereich-Symbol, Selbsttest-Modus.
+
+## Voraussetzungen
+
+- Windows 10/11 (64 Bit)
+- Steam, SteamVR, „PlayStation VR2 App“ aus Steam (einmal gestartet), PS VR2 PC-Adapter
+- Zum **Bauen**: .NET 11 SDK; für die C++-Module zusätzlich Visual Studio 2022 Build Tools + CMake
+
+## Installation (Endnutzer)
+
+1. `PSVR2-Master-Toolkit-Installation.exe` starten (wird mit `Installer\Installer-bauen.ps1` erzeugt, liegt **nicht** im Repo).
+2. Der Assistent prüft Voraussetzungen, sichert die bisherigen Treiberdateien, installiert Eigenbau-Treiber + App
+   nach `%LOCALAPPDATA%\Programs\PSVR2-Master-Toolkit` (keine Adminrechte) und legt Verknüpfungen an.
+3. Blockiert ein Virenscanner die EXE: ZIP entpacken und `Installieren.cmd` starten.
+
+Deinstallation: Startmenü → „PSVR2 Master Toolkit deinstallieren“. Sonys Treiberdateien werden exakt auf den Stand vor der Installation zurückgesetzt.
+Details: [`Installer/LIESMICH.txt`](Installer/LIESMICH.txt) und [docs/INSTALLER.md](docs/INSTALLER.md).
+
+## Bedienung in Kürze
+
+1. SteamVR starten, Brille aufsetzen.
+2. **Einrichtung**: Raum- und Blick-Kalibrierung (je einmalig).
+3. **Headset-Test** bzw. **Gesamttest**: Brille komplett prüfen.
+4. **Feinabstimmung**: Zitterfilter, Sticks, Trigger, Finger, Vibration.
+
+| Kürzel | Aktion |
+|---|---|
+| `Strg+Alt+Z` | Zentrieren |
+| `Strg+Alt+↑ / ↓` | Höhe |
+| `Strg+Alt+← / →` | Drehen |
+| `Strg+Alt+F` | Zitterfilter an/aus |
+| `Strg+Alt+V` | Brillen-Vibration |
+| `Strg+Alt+G` | Blick-Kalibrierung |
+| `Strg+Alt+R` | Raumkalibrierung |
+
+Ausführlich: [docs/BEDIENUNG.md](docs/BEDIENUNG.md)
+
+## Projektaufbau
+
+```
+Desktop/            WPF-App (C#, .NET 11) – Projekt FramePacer.csproj, EXE: PSVR2-Master-Toolkit.exe
+  Core/             Logik: SteamVR-Konfig, Messung, Sicherungen, Recenter, Eye-Check, MR, NVML …
+  Pages/            Eine Klasse pro Menüseite
+  Controls/         Eigene Steuerelemente (Ui, ZoneMap, ShapeEditor, Overlays …)
+Tests/              xUnit-Tests (39 Tests)
+OpenVRBridge.cs     Gemeinsame OpenVR-Anbindung (App + Konsolenversion)
+PSVR2-FramePacer.ps1  Ältere Konsolenversion (PowerShell 7), Start über Start.cmd
+FoveatedModul/      C++: OpenVR-Proxy + OpenXR-Layer für Foveated Rendering, Testszenen
+mr-demo/            C++: Mixed-Reality-Demo + OpenXR-API-Layer (CMake)
+Toolkit-Eigenbau/   Build-Skript für den Eigenbau des PSVR2-Toolkit-Treibers
+Installer/          PowerShell-Installer (bauen, installieren, deinstallieren)
+docs/               Projektdokumentation
+```
+
+Nicht im Repo (per `.gitignore`): Build-Ausgaben (`bin/`, `obj/`, `App/`, `Installer/Ausgabe/`), Laufzeitdaten
+(`Backups/`, `Messungen/`, `Berichte/`, Logs, Einstellungen), Fremdcode mit eigenem Git
+(`FoveatedModul/deps/`, `Toolkit-Eigenbau/PSVR2Toolkit/`), Fremdprogramme (`Werkzeuge/`).
+Architektur: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)
+
+## Bauen & Testen
+
+```powershell
+# .NET 11 SDK nötig (ggf. DOTNET_ROOT auf das SDK setzen)
+dotnet build Desktop\FramePacer.csproj -c Release
+dotnet test  Tests\FramePacer.Tests.csproj
+
+# App veröffentlichen (Ordner App\ aktualisieren)
+dotnet publish Desktop\FramePacer.csproj -c Release -r win-x64 --self-contained false -o App
+
+# Selbsttest: ruft jede Seite auf, speichert PNGs + selftest.txt
+App\PSVR2-Master-Toolkit.exe --selftest C:\Temp\selftest
+
+# Installer bauen
+pwsh -File Installer\Installer-bauen.ps1
+```
+
+C++-Module, Abhängigkeiten und Stolperfallen: [docs/BUILD.md](docs/BUILD.md)
+
+## Weitere Dokumentation
+
+| Dokument | Inhalt |
+|---|---|
+| [docs/BEDIENUNG.md](docs/BEDIENUNG.md) | Alle Seiten, Tastenkürzel, typische Abläufe |
+| [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md) | Aufbau, Datenflüsse, Dateien, Sicherungskonzept |
+| [docs/BUILD.md](docs/BUILD.md) | Bauen von App, Tests, C++-Modulen, Installer |
+| [docs/INSTALLER.md](docs/INSTALLER.md) | Was der Installer tut, Update-Verhalten bei Sony-Treiber-Updates |
+| [docs/GIT.md](docs/GIT.md) | Lokalen Ordner mit diesem Repo verbinden |
+| [mr-demo/README.md](mr-demo/README.md) | Mixed-Reality-Demo und Layer |
+| [CHANGELOG.md](CHANGELOG.md) | Versionsverlauf |
+
+## Lizenz
+
+© 2026 U.Meder – PSVR2 Master Toolkit. Beim Anlegen des Repos wurde die **GNU GPL v3** gewählt, siehe [LICENSE](LICENSE).
+
+Enthaltene bzw. genutzte Fremdbestandteile mit eigener Lizenz:
+
+- **PSVR2 Toolkit** (BnuuySolutions und Mitwirkende) – MIT-Lizenz; nur als Build-Quelle, nicht im Repo.
+- **AMD FidelityFX FSR 1.0 (EASU)**, angepasst in `mr-demo/core/camera.h` – MIT-Lizenz, siehe [mr-demo/DRITTANBIETER.md](mr-demo/DRITTANBIETER.md).
+- **.NET-Laufzeit** (Microsoft) – MIT-Lizenz; wird nur vom Installer mitgeliefert.
+- Sonys Treiber wird **nicht** mitgeliefert – er stammt immer aus der eigenen PlayStation VR2 App.

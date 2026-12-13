@@ -1,0 +1,24 @@
+# Changelog
+
+Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
+
+## [2.1.0] – 2026-12-12
+### Hinzugefügt
+- Mixed Reality als **Versuch** (experimentell): Kamerabild in gewählten Bereichen einblenden, OpenXR-Layer aus `mr-demo`.
+### Geändert
+- App heißt jetzt **PSVR2 Master Toolkit**: Log `PSVR2-Master-Toolkit.log`, Einstellungen `PSVR2-Master-Toolkit.json`; alte Dateien (`FramePacer.log`, `PSVR2-Tools.json`) werden beim Start migriert.
+- Tests: 39.
+
+## 2026-12-05 bis 2026-12-06
+### Geändert
+- Oberfläche nach Apple HIG überarbeitet: Typografie, Kontrast, Abstände, Trefferflächen, Fokus, dunkle Scrollleisten.
+- Regler mit **Übernehmen**-Knopf und engerer Wertanzeige; Hinweis zu HAGS.
+- Menü nach Zweck gegliedert (Start / Einstellen / Prüfen & Messen / Verwalten), Standby zu SteamVR verschoben.
+### Behoben
+- `steamvr.vrsettings` robust lesen/schreiben; keine leeren Sicherungen; Ausrichtungs-Sicherungen gedrosselt und zurückspielbar; alte Sicherungen werden aufgeräumt.
+- Steam-Pfad robust (veralteter Registry-Eintrag).
+- Review-Fixes: Wiederherstellen, Sperren, Lesen.
+- Erste automatische Tests (16).
+
+## 2026-12-05 – Ausgangsstand
+- Stand vor der Fehlerbehebung (erste Versionierung).

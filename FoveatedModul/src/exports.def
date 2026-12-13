@@ -1,0 +1,6 @@
+LIBRARY openvr_api
+EXPORTS
+    VR_InitInternal
+    VR_InitInternal2
+    VR_ShutdownInternal
+

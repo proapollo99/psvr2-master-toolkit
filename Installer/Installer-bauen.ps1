@@ -1,0 +1,119 @@
+﻿# Baut die All-in-One-Installationsdatei „PSVR2-Master-Toolkit-Installation.exe“ (eine einzige Datei).
+# Inhalt: App + .NET-Laufzeit (vom eigenen PC, kein Download), Eigenbau-Treiber, offizielle Toolkit-Dateien,
+# Toolkit-Einrichtungsprogramm, Foveated-Modul, Installations-/Deinstallationsskripte mit Anleitung.
+$ErrorActionPreference = 'Stop'
+$Proj = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+$Inst = Join-Path $Proj 'Installer'
+$Out = Join-Path $Inst 'Ausgabe'
+$Stage = Join-Path $env:TEMP 'psvr2master_stage'
+function Find-SteamPath {
+    # Registry-Eintrag kann veraltet sein (Neuinstallation/Umzug von Steam): ersten Kandidaten nehmen, der existiert
+    $k = Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue
+    $c = @($k.SteamPath, $(if ($k.SteamExe) { Split-Path -Parent $k.SteamExe }),
+           (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam' -ErrorAction SilentlyContinue).InstallPath,
+           'C:\Program Files (x86)\Steam', 'C:\Program Files\Steam') |
+         Where-Object { $_ } | ForEach-Object { ($_ -replace '/', '\').TrimEnd('\') }
+    foreach ($p in $c) { if ((Test-Path (Join-Path $p 'steam.exe')) -or (Test-Path (Join-Path $p 'config'))) { return $p } }
+    return $null
+}
+$steam = Find-SteamPath
+if (-not $steam) { throw 'Steam nicht gefunden.' }
+$bin = Join-Path $steam 'steamapps\common\PlayStation VR2 App\SteamVR_Plug-In\bin\win64'
+# .NET 11: erst DOTNET_ROOT, dann benutzerlokales SDK, dann die globale Installation – genommen wird, wo die Desktop-Laufzeit 11 liegt
+$dotnet = @($env:DOTNET_ROOT, (Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet-sdk11'), 'C:\Program Files\dotnet') |
+    Where-Object { $_ -and (Test-Path (Join-Path $_ 'shared\Microsoft.WindowsDesktop.App')) -and
+                   (Get-ChildItem (Join-Path $_ 'shared\Microsoft.WindowsDesktop.App') -Directory | Where-Object Name -like '11.*') } |
+    Select-Object -First 1
+if (-not $dotnet) { throw '.NET 11 (Desktop-Laufzeit + SDK) nicht gefunden.' }
+$rt = (Get-ChildItem (Join-Path $dotnet 'shared\Microsoft.WindowsDesktop.App') -Directory | Where-Object Name -like '11.*' |
+       Sort-Object { [version]($_.Name -replace '-.*$', '') } | Select-Object -Last 1).Name
+if (-not (Test-Path (Join-Path $dotnet "shared\Microsoft.NETCore.App\$rt")) -or -not (Test-Path (Join-Path $dotnet "host\fxr\$rt"))) { throw ".NET-Laufzeit $rt unvollstaendig in $dotnet" }
+
+function Say($t) { Write-Host "-> $t" -ForegroundColor Cyan }
+if (Test-Path $Stage) { Remove-Item $Stage -Recurse -Force }
+$P = Join-Path $Stage 'payload'
+New-Item -ItemType Directory -Force $P, $Out | Out-Null
+
+Say 'App bauen (Release)'
+# Veroeffentlichen statt nur bauen: nur dabei schreibt das SDK die Laufzeit-Suche (zuerst App\dotnet) in die EXE
+& (Join-Path $dotnet 'dotnet.exe') publish (Join-Path $Proj 'Desktop\FramePacer.csproj') -c Release -r win-x64 --self-contained false -o (Join-Path $P 'App') -nologo -v q | Out-Host
+if ($LASTEXITCODE -ne 0) { throw 'Veroeffentlichen der App fehlgeschlagen' }
+Get-ChildItem (Join-Path $P 'App') -Filter *.pdb | Remove-Item -Force
+
+Say ".NET-Laufzeit $rt beilegen (App\dotnet)"
+$d = Join-Path $P 'App\dotnet'
+New-Item -ItemType Directory -Force (Join-Path $d "host\fxr\$rt"), (Join-Path $d 'shared') | Out-Null
+Copy-Item (Join-Path $dotnet "host\fxr\$rt\*") (Join-Path $d "host\fxr\$rt") -Recurse -Force
+foreach ($fw in 'Microsoft.NETCore.App', 'Microsoft.WindowsDesktop.App') {
+    New-Item -ItemType Directory -Force (Join-Path $d "shared\$fw") | Out-Null
+    Copy-Item (Join-Path $dotnet "shared\$fw\$rt") (Join-Path $d "shared\$fw\$rt") -Recurse -Force
+}
+foreach ($lic in 'LICENSE.txt', 'ThirdPartyNotices.txt') { if (Test-Path (Join-Path $dotnet $lic)) { Copy-Item (Join-Path $dotnet $lic) $d } }
+
+Say 'Eigenbau-Treiber und offizielle Toolkit-Dateien'
+$tkT = Join-Path $P 'Toolkit-Eigenbau\Treiber'; $tkF = Join-Path $P 'Toolkit-Eigenbau\Toolkit-Dateien'
+New-Item -ItemType Directory -Force $tkT, $tkF | Out-Null
+Copy-Item (Join-Path $Proj 'Toolkit-Eigenbau\PSVR2Toolkit\out\build\relwithdebinfo\bin\driver_playstation_vr2.dll') $tkT
+foreach ($f in 'libcrossipc.dll','libusb-1.0.dll','psvr2_toolkit_capi.dll','psvr2_toolkit_capi_loader.dll','psvr2_toolkit_capi_test.exe','psvr2_toolkit_legacy_ipc_server.exe','SDL3.dll','PSVR2Toolkit.VRCFT.dll','module.json') {
+    if (Test-Path (Join-Path $bin $f)) { Copy-Item (Join-Path $bin $f) $tkF } else { Write-Warning "fehlt: $f" }
+}
+Copy-Item (Join-Path $Proj 'Toolkit-Eigenbau\PSVR2Toolkit\LICENSE') (Join-Path $P 'Toolkit-Eigenbau\LICENSE-PSVR2Toolkit.txt')
+
+Say 'Toolkit-Einrichtungsprogramm (Blick-Kalibrierung) und Foveated-Modul'
+Copy-Item (Join-Path $Proj 'Werkzeuge') (Join-Path $P 'Werkzeuge') -Recurse -Force
+$fv = Join-Path $P 'FoveatedModul\bin'; New-Item -ItemType Directory -Force $fv | Out-Null
+Get-ChildItem (Join-Path $Proj 'FoveatedModul\bin') -File | Where-Object { $_.Extension -notin '.exp', '.lib', '.pdb', '.ilk' } | Copy-Item -Destination $fv
+
+Say 'payload.zip packen'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = Join-Path $Stage 'payload.zip'
+[System.IO.Compression.ZipFile]::CreateFromDirectory($P, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+foreach ($f in 'Installieren.ps1', 'Installieren.cmd', 'Deinstallieren.ps1', 'Deinstallieren.cmd', 'LIESMICH.txt') { Copy-Item (Join-Path $Inst $f) $Stage }
+"{0:N0} MB gepackt" -f ((Get-Item $zip).Length / 1MB) | Out-Host
+
+Say 'Einzelne Installationsdatei erzeugen (IExpress)'
+$target = Join-Path $Out 'PSVR2-Master-Toolkit-Installation.exe'
+$files = 'Installieren.cmd', 'Installieren.ps1', 'Deinstallieren.ps1', 'Deinstallieren.cmd', 'LIESMICH.txt', 'payload.zip'
+$sed = @"
+[Version]
+Class=IEXPRESS
+SEDVersion=3
+[Options]
+PackagePurpose=InstallApp
+ShowInstallProgramWindow=0
+HideExtractAnimation=0
+UseLongFileName=1
+InsideCompressed=0
+CAB_FixedSize=0
+CAB_ResvCodeSigning=0
+RebootMode=N
+InstallPrompt=
+DisplayLicense=
+FinishMessage=
+TargetName=$target
+FriendlyName=PSVR2 Master Toolkit – Installation
+AppLaunched=cmd /c Installieren.cmd
+PostInstallCmd=<None>
+AdminQuietInstCmd=
+UserQuietInstCmd=
+SourceFiles=SourceFiles
+[Strings]
+$(for ($i = 0; $i -lt $files.Count; $i++) { "FILE$i=`"$($files[$i])`"`r`n" })
+[SourceFiles]
+SourceFiles0=$Stage\
+[SourceFiles0]
+$(for ($i = 0; $i -lt $files.Count; $i++) { "%FILE$i%=`r`n" })
+"@
+$sedFile = Join-Path $Stage 'installer.sed'
+Set-Content -LiteralPath $sedFile -Value $sed -Encoding ASCII
+if (Test-Path $target) { Remove-Item $target -Force }
+& "$env:WINDIR\System32\iexpress.exe" /N /Q $sedFile | Out-Null
+for ($i = 0; $i -lt 600 -and -not (Test-Path $target); $i++) { Start-Sleep 1 }
+Start-Sleep 2
+# Zusaetzlich als ZIP (falls ein Virenscanner IExpress-Dateien blockiert)
+$zipOut = Join-Path $Out 'PSVR2-Master-Toolkit-Installation.zip'
+if (Test-Path $zipOut) { Remove-Item $zipOut -Force }
+$z = [System.IO.Compression.ZipFile]::Open($zipOut, 'Create')
+foreach ($f in $files) { [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, (Join-Path $Stage $f), $f, [System.IO.Compression.CompressionLevel]::NoCompression) }
+$z.Dispose()
+Get-ChildItem $Out | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}} | Format-Table -AutoSize | Out-Host

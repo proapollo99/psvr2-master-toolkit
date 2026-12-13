@@ -1,0 +1,44 @@
+# PSVR2 Master Toolkit – nur Quellcode und Skripte versionieren
+
+# Build-Ausgaben
+bin/
+obj/
+out/
+App/
+Installer/Ausgabe/
+
+# Laufzeitdaten (bleiben lokal)
+Backups/
+Messungen/
+Berichte/
+*.log
+PSVR2-Tools.json
+PSVR2-Master-Toolkit.json
+
+# Fremdcode mit eigenem Git (eigene Repos)
+FoveatedModul/deps/
+Toolkit-Eigenbau/PSVR2Toolkit/
+Toolkit-Eigenbau/messung1/
+Toolkit-Eigenbau/Treiber/
+Toolkit-Eigenbau/installiert.json
+
+# Fertige Fremdprogramme
+Werkzeuge/
+
+# Testlaeufe des Foveated-Moduls (Binaerdateien, Logs)
+FoveatedModul/test/*.exe
+FoveatedModul/test/*.dll
+FoveatedModul/test/*.csv
+FoveatedModul/test/*.txt
+FoveatedModul/test/*.log
+
+# Editor
+.vs/
+*.user
+
+Backups-Archiv_*.zip
+
+App_alt_*/
+
+# Build-Ausgabe der MR-Demo
+mr-demo/build/

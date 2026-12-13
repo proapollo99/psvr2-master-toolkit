@@ -1,0 +1,161 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32;
+
+namespace FramePacer.Core;
+
+/// <summary>Verwaltung des Foveated-Moduls (FoveatedModul\bin): OpenVR-Proxy je Spielordner,
+/// OpenXR-Layer (HKCU) mit Freigabeliste und die Einstellungen in psvr2_foveated.ini.</summary>
+public static class Foveated
+{
+    public static string ProxyDll => Path.Combine(Paths.ModulBin, "openvr_api.dll");
+    public static string DefaultIni => Path.Combine(Paths.ModulBin, "psvr2_foveated.ini");
+    public static string XrJson => Path.Combine(Paths.ModulBin, "psvr2_foveated_xr.json");
+    public static string XrApps => Path.Combine(Paths.ModulBin, "psvr2_foveated_xr_apps.txt");
+    static string OpenVrGamesFile => Path.Combine(Paths.ModulBin, "psvr2_foveated_openvr_games.txt");
+    const string XrKey = @"SOFTWARE\Khronos\OpenXR\1\ApiLayers\Implicit";
+
+    public static bool Built => File.Exists(ProxyDll) && File.Exists(Path.Combine(Paths.ModulBin, "psvr2_foveated_xr.dll"));
+    public static bool ToolkitPresent => File.Exists(SteamVr.ToolkitDll);
+
+    // ---------------------------------------------------------------- Anti-Cheat / 64 Bit
+    static readonly string[] AntiCheat = { "EasyAntiCheat", "BattlEye", "BEService", "EAAntiCheat", "vgc", "xigncode", "nProtect", "GameGuard" };
+
+    public static List<string> FindAntiCheat(string dir)
+    {
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(dir, "*", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true })
+                .Select(Path.GetFileName).Where(n => AntiCheat.Any(a => n.StartsWith(a, StringComparison.OrdinalIgnoreCase))).Distinct().Take(3).ToList();
+        }
+        catch { return new(); }
+    }
+
+    public static bool Is64Bit(string file)
+    {
+        using var fs = File.OpenRead(file); using var br = new BinaryReader(fs);
+        fs.Position = 0x3C; int pe = br.ReadInt32(); fs.Position = pe + 4; return br.ReadUInt16() == 0x8664;
+    }
+
+    // ---------------------------------------------------------------- OpenVR-Spiele
+    public sealed record OpenVrDir(string Folder, bool Installed);
+
+    public static List<string> KnownOpenVrGames() =>
+        File.Exists(OpenVrGamesFile) ? File.ReadAllLines(OpenVrGamesFile).Where(l => l.Trim().Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList() : new();
+
+    static void SaveKnown(IEnumerable<string> list) => File.WriteAllLines(OpenVrGamesFile, list.Distinct(StringComparer.OrdinalIgnoreCase));
+
+    public static List<OpenVrDir> FindOpenVrDirs(string gameDir) =>
+        Directory.EnumerateFiles(gameDir, "openvr_api*.dll", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 4, IgnoreInaccessible = true })
+            .Where(f => Path.GetFileName(f) is "openvr_api.dll" or "openvr_api_orig.dll")
+            .Select(Path.GetDirectoryName).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(d => new OpenVrDir(d, File.Exists(Path.Combine(d, "openvr_api_orig.dll")))).ToList();
+
+    public static void InstallOpenVr(string gameDir)
+    {
+        var ac = FindAntiCheat(gameDir);
+        if (ac.Count > 0) throw new InvalidOperationException($"Anti-Cheat gefunden ({string.Join(", ", ac)}) – Installation abgebrochen, sonst droht eine Sperre.");
+        var dirs = FindOpenVrDirs(gameDir);
+        if (dirs.Count == 0) throw new InvalidOperationException("Keine openvr_api.dll gefunden – das Spiel nutzt kein OpenVR. Für OpenXR-Spiele die Freigabe verwenden.");
+        int n = 0;
+        foreach (var d in dirs)
+        {
+            var cur = Path.Combine(d.Folder, "openvr_api.dll");
+            if (d.Installed) { File.Copy(ProxyDll, cur, true); AppLog.Info($"{d.Folder}: Modul aktualisiert."); n++; continue; }
+            if (!Is64Bit(cur)) { AppLog.Warn($"{d.Folder}: 32-Bit – nicht unterstützt, übersprungen."); continue; }
+            File.Move(cur, Path.Combine(d.Folder, "openvr_api_orig.dll"));
+            File.Copy(ProxyDll, cur);
+            var ini = Path.Combine(d.Folder, "psvr2_foveated.ini");
+            if (!File.Exists(ini)) File.Copy(DefaultIni, ini);
+            AppLog.Ok($"{d.Folder}: Modul installiert (Original gesichert als openvr_api_orig.dll).");
+            n++;
+        }
+        if (n > 0) SaveKnown(KnownOpenVrGames().Append(gameDir));
+    }
+
+    public static void UninstallOpenVr(string gameDir)
+    {
+        foreach (var d in FindOpenVrDirs(gameDir).Where(x => x.Installed))
+        {
+            File.Delete(Path.Combine(d.Folder, "openvr_api.dll"));
+            File.Move(Path.Combine(d.Folder, "openvr_api_orig.dll"), Path.Combine(d.Folder, "openvr_api.dll"));
+            foreach (var f in new[] { "psvr2_foveated.ini", "psvr2_foveated.log" }) { try { File.Delete(Path.Combine(d.Folder, f)); } catch { } }
+            AppLog.Ok($"{d.Folder}: Modul entfernt, Original wiederhergestellt.");
+        }
+        SaveKnown(KnownOpenVrGames().Where(g => !g.Equals(gameDir, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    public static string IniFor(string gameDir)
+    {
+        var d = FindOpenVrDirs(gameDir).FirstOrDefault(x => x.Installed);
+        return d == null ? null : Path.Combine(d.Folder, "psvr2_foveated.ini");
+    }
+
+    // ---------------------------------------------------------------- OpenXR
+    public static bool XrLayerOn
+    {
+        get { using var k = Registry.CurrentUser.OpenSubKey(XrKey); return k?.GetValue(XrJson) != null; }
+        set
+        {
+            if (value) { using var k = Registry.CurrentUser.CreateSubKey(XrKey); k.SetValue(XrJson, 0, RegistryValueKind.DWord); AppLog.Ok("OpenXR-Layer registriert (nur für deinen Benutzer)."); }
+            else { using var k = Registry.CurrentUser.OpenSubKey(XrKey, true); if (k?.GetValue(XrJson) != null) { k.DeleteValue(XrJson); AppLog.Ok("OpenXR-Layer abgemeldet – wird in keinem Spiel mehr geladen."); } }
+        }
+    }
+
+    public static List<string> XrAllowed() =>
+        File.Exists(XrApps) ? File.ReadAllLines(XrApps).Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#')).ToList() : new();
+
+    static void SaveXr(IEnumerable<string> apps) =>
+        File.WriteAllLines(XrApps, new[] { "# Programme (exe-Name), fuer die der OpenXR-Layer aktiv ist" }.Concat(apps.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(a => a)));
+
+    public static void AllowXr(string exe)
+    {
+        var ac = FindAntiCheat(Path.GetDirectoryName(exe));
+        if (ac.Count > 0) throw new InvalidOperationException($"Anti-Cheat gefunden ({string.Join(", ", ac)}) – Freigabe abgelehnt, sonst droht eine Sperre.");
+        if (!Is64Bit(exe)) throw new InvalidOperationException("32-Bit-Programm – nicht unterstützt.");
+        SaveXr(XrAllowed().Append(Path.GetFileName(exe)));
+        if (!XrLayerOn) XrLayerOn = true;
+        AppLog.Ok($"{Path.GetFileName(exe)} für OpenXR freigegeben – wirkt beim nächsten Spielstart.");
+    }
+
+    public static void DisallowXr(string name)
+    {
+        SaveXr(XrAllowed().Where(a => !a.Equals(name, StringComparison.OrdinalIgnoreCase)));
+        AppLog.Ok($"{name}: OpenXR-Freigabe entfernt.");
+    }
+
+    // ---------------------------------------------------------------- ini
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetPrivateProfileString(string s, string k, string d, StringBuilder r, int n, string f);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool WritePrivateProfileString(string s, string k, string v, string f);
+
+    public sealed class Settings
+    {
+        public bool Enabled = true, UseGaze = true, Outer4x4 = true, FlipX, FlipY, Log = true;
+        public double InnerRadius = 0.30, MidRadius = 0.55;
+    }
+
+    static string Get(string f, string k, string d) { var sb = new StringBuilder(64); GetPrivateProfileString("foveated", k, d, sb, 64, f); return sb.ToString(); }
+    static double D(string s, double d) => double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : d;
+
+    public static Settings Load(string ini) => new()
+    {
+        Enabled = Get(ini, "enabled", "1") != "0", UseGaze = Get(ini, "useGaze", "1") != "0", Outer4x4 = Get(ini, "outer4x4", "1") != "0",
+        FlipX = Get(ini, "flipX", "0") == "1", FlipY = Get(ini, "flipY", "0") == "1", Log = Get(ini, "log", "1") != "0",
+        InnerRadius = D(Get(ini, "innerRadius", "0.30"), 0.30), MidRadius = D(Get(ini, "midRadius", "0.55"), 0.55),
+    };
+
+    public static void Save(string ini, Settings s)
+    {
+        string B(bool b) => b ? "1" : "0";
+        string N(double v) => v.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+        WritePrivateProfileString("foveated", "enabled", B(s.Enabled), ini);
+        WritePrivateProfileString("foveated", "useGaze", B(s.UseGaze), ini);
+        WritePrivateProfileString("foveated", "innerRadius", N(s.InnerRadius), ini);
+        WritePrivateProfileString("foveated", "midRadius", N(s.MidRadius), ini);
+        WritePrivateProfileString("foveated", "outer4x4", B(s.Outer4x4), ini);
+        WritePrivateProfileString("foveated", "flipX", B(s.FlipX), ini);
+        WritePrivateProfileString("foveated", "flipY", B(s.FlipY), ini);
+        WritePrivateProfileString("foveated", "log", B(s.Log), ini);
+    }
+}

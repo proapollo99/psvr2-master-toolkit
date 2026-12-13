@@ -1,0 +1,45 @@
+﻿PSVR2 Master Toolkit – All-in-One-Installation
+=======================================
+
+INSTALLIEREN
+  „PSVR2-Master-Toolkit-Installation.exe“ doppelklicken. Ein Fenster führt Schritt für Schritt durch:
+    1. Voraussetzungen prüfen (Steam, SteamVR, PlayStation VR2 App, passende Sony-Treiberversion)
+    2. SteamVR beenden (nur mit deiner Zustimmung)
+    3. Bisherige Treiberdateien sichern
+    4. PSVR2 Toolkit installieren: Eigenbau-Treiber (mit Feinabstimmung) + offizielle Toolkit-/CAPI-Dateien
+    5. App „PSVR2 Master Toolkit“ installieren (bringt ihre .NET-Laufzeit mit – nichts wird heruntergeladen)
+    6. Verknüpfungen auf Desktop und im Startmenü
+    7. Erste Schritte
+  Zielordner: %LOCALAPPDATA%\Programs\PSVR2-Master-Toolkit (keine Administratorrechte nötig)
+
+  Blockiert ein Virenscanner die EXE: „PSVR2-Master-Toolkit-Installation.zip“ entpacken und „Installieren.cmd“ starten.
+
+VORAUSSETZUNGEN
+  Windows 10/11 (64 Bit), Steam, SteamVR, „PlayStation VR2 App“ aus Steam (einmal gestartet), PS VR2 PC-Adapter.
+
+ERSTE SCHRITTE NACH DER INSTALLATION
+  1. SteamVR starten, Brille aufsetzen.
+  2. App → „Einrichtung“: Raumkalibrierung und Blick-Kalibrierung (je einmalig).
+  3. App → „Headset-Test“: prüft die Brille komplett.
+  4. App → „Feinabstimmung“: Zitterfilter, Sticks, Trigger, Finger, Vibration.
+  Tastenkürzel (überall, auch im Spiel): Strg+Alt+Z zentrieren, Strg+Alt+↑/↓ Höhe, Strg+Alt+←/→ drehen,
+  Strg+Alt+F Zitterfilter, Strg+Alt+V Brillen-Vibration, Strg+Alt+G Blick-Kalibrierung, Strg+Alt+R Raumkalibrierung.
+  Die vollständige Liste steht in der App unter „Einrichtung“.
+
+WENN STEAM DIE PS VR2-APP AKTUALISIERT
+  Steam ersetzt dabei den Toolkit-Treiber durch Sonys Original. Die App meldet das unter „System“ und
+  setzt den Eigenbau auf Knopfdruck wieder ein – oder die Installation einfach erneut ausführen.
+  Hat Sony eine NEUE Treiberversion geliefert, installiert der Installer den Eigenbau absichtlich nicht
+  (er passt dann nicht sicher) – auf ein Toolkit-Update warten.
+
+DEINSTALLIEREN
+  Startmenü → „PSVR2 Master Toolkit deinstallieren“ (oder Deinstallieren.cmd im Installationsordner).
+  Die Treiberdateien der PlayStation VR2 App werden exakt auf den Stand vor der Installation zurückgesetzt.
+
+COPYRIGHT
+  © 2026 U.Meder – PSVR2 Master Toolkit. Alle Rechte an der App liegen bei U.Meder.
+
+LIZENZEN
+  PSVR2 Toolkit: MIT-Lizenz, BnuuySolutions und Mitwirkende (siehe Toolkit-Eigenbau\LICENSE-PSVR2Toolkit.txt).
+  Nicht kommerziell weitergeben. .NET-Laufzeit: MIT-Lizenz, Microsoft (siehe App\dotnet\LICENSE.txt).
+  Sonys Treiber wird NICHT mitgeliefert – er stammt immer aus deiner eigenen PlayStation VR2 App.
