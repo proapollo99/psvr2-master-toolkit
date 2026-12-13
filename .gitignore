@@ -42,3 +42,6 @@ App_alt_*/
 
 # Build-Ausgabe der MR-Demo
 mr-demo/build/
+
+# Alte lokale Git-Historie (vor GitHub)
+.git-alt/
