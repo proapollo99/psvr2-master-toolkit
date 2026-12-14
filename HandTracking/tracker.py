@@ -16,7 +16,7 @@ def sprung_grenze(dt): return SPRUNG + V_MAX * max(0.0, dt - 0.034)
 # Unterer Sichtfeldrand (Headset-Test 2026-12-12): Bild dort dunkel (Fisheye-Vignette), MediaPipe raet verdeckte Finger,
 # Label und 3D-Haendigkeit kippen. Punkte in dieser Zone gelten als unsicher.
 RAND_Y, RAND_X, BILD = 780.0, 12.0, 1016.0
-HALTEN_AUSGABE = 0.7  # s: so lange bleibt die Hand sichtbar stehen (Messluecken am Rand 0,4-0,8 s -> kein Flackern)
+HALTEN_AUSGABE = 1.5  # s: so lange bleibt die Hand sichtbar stehen (Hand Lab 2026-12-14: "ploppen auf, gehen weg" -> 0,7 auf 1,5 s)
 MERK = 3.0          # s: so lange darf eine Hand ueber nur ein Auge (Mono) wieder aufgenommen werden
 BESTAETIGEN = 3     # Bilder: so oft hintereinander muss ein Seitenbeleg gegen die laufende Spur stehen, bevor er gilt
 PALM_STD = 0.085    # m: Handgelenk -> Mittelfinger-Grundgelenk, wenn noch keine Stereo-Messung vorliegt
@@ -84,7 +84,8 @@ class HandFilter:
     """Zweistufig: Handgelenk-Pose (Position + Drehung) adaptiv geglaettet, Finger relativ zur Hand maessig.
     So verzoegert Armbewegung die Finger nicht und Fingerrauschen wackelt nicht die ganze Hand."""
     # 2026-12-13 nach Live-Test ("zucken und zittern"): ruhiger eingestellt, Mitschnitt: Ruck Lage -19 %, Drehung -22 %
-    def __init__(self, rt, pos=(0.08, 3.0, 1.0, 0.004), rot=(0.06, 0.2, 0.7, 0.08), fin=(0.8, 2.0)):
+    # 2026-12-14 Hand Lab ("zittert die ganze Zeit"): Mitschnitt 022021 Drehruck P90 1,97 -> 1,49 Grad, Fingerruck P90 6,1 -> 4,1 mm
+    def __init__(self, rt, pos=(0.08, 3.0, 1.0, 0.004), rot=(0.06, 0.1, 0.7, 0.08), fin=(0.5, 1.0)):
         self.rt = rt; self.ap, self.ar, self.ff = Adaptiv(*pos), Adaptiv(*rot), Euro(*fin); self.q, self.t = None, 0.0; self.kipp = 0; self.lage_neu = False; self.unbestaetigt = False; self.fenster = deque(maxlen=5)
     def reset(self): self.q = None                     # Fingerfilter bleibt: Fingerlage springt beim Neustart der Pose nicht
     def reset_lage(self): self.lage_neu = True         # gleiche Hand, nur Lage neu verankern: Drehung bleibt gefiltert (kein Kippen)
