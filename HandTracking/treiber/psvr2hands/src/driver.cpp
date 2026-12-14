@@ -23,6 +23,13 @@ Quat qmul(const Quat &a, const Quat &b) {
   return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
           a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
 }
+// Index-Konvention (Live-Test Hand Lab 2026-12-14: "Arme kommen von der falschen Seite, wie ueber Kreuz"): Spiele fuer Index-Controller
+// erwarten, dass /pose/raw der Controller-Ursprung ist und das Handgelenk (Knochen 1) relativ dazu wie beim Index liegt. Wert aus
+// SteamVR drivers/indexcontroller/resources/anims/vr_glove_right_poses.glb (REF:wrist_r, konstant in allen Posen), links gespiegelt.
+// Gemeldete Pose = Handgelenk * W^-1 (ueber qDriverFromHead), Knochen 1 = W, Aux-Knochen (Kinder der Wurzel) = W * aux.
+constexpr double IDX_T[2][3] = {{0.0427, 0.0374, -0.1630}, {-0.0427, 0.0374, -0.1630}};
+constexpr double IDX_Q[2][4] = {{0.3819, -0.0754, 0.0841, 0.9173}, {0.3819, 0.0754, -0.0841, 0.9173}};   // x,y,z,w
+Vec3 qrot(const Quat &q, const Vec3 &v);
 Vec3 qrot(const Quat &q, const Vec3 &v) {
   // v' = q * v * q^-1
   Quat p{v.x, v.y, v.z, 0.0}; Quat qi{-q.x, -q.y, -q.z, q.w};
@@ -194,6 +201,12 @@ class HandDevice : public ITrackedDeviceServerDriver {
     const TrackedDevicePose_t *hmd = &poses[k_unTrackedDeviceIndex_Hmd];
     DriverPose_t p; std::memset(&p, 0, sizeof p);
     p.qWorldFromDriverRotation = {1, 0, 0, 0}; p.qDriverFromHeadRotation = {1, 0, 0, 0};
+    {
+      Quat w{IDX_Q[m_side][0], IDX_Q[m_side][1], IDX_Q[m_side][2], IDX_Q[m_side][3]}; normalize(w); Quat wi{-w.x, -w.y, -w.z, w.w};
+      Vec3 tt = qrot(wi, {IDX_T[m_side][0], IDX_T[m_side][1], IDX_T[m_side][2]});
+      p.qDriverFromHeadRotation = {wi.w, wi.x, wi.y, wi.z};
+      p.vecDriverFromHeadTranslation[0] = -tt.x; p.vecDriverFromHeadTranslation[1] = -tt.y; p.vecDriverFromHeadTranslation[2] = -tt.z;
+    }
     p.qRotation = {1, 0, 0, 0}; p.deviceIsConnected = true; p.poseTimeOffset = 0.0;
     const double now = nowSeconds();
     if (feedOk && feed->seq != m_lastSeq) {
@@ -335,6 +348,17 @@ class HandDevice : public ITrackedDeviceServerDriver {
       if (std::fabs(bp[0]) > 0.3f || std::fabs(bp[1]) > 0.3f || std::fabs(bp[2]) > 0.3f) return;
       bones[i].position = {bp[0], bp[1], bp[2], 1.0f};
       bones[i].orientation = {float(q.w), float(q.x), float(q.y), float(q.z)};   // HmdQuaternionf_t: w,x,y,z
+    }
+    {   // Index-Konvention: Handgelenk relativ zur Controller-Wurzel, Aux-Knochen (Index 26-30, Kinder der Wurzel) mitnehmen
+      Quat w{IDX_Q[m_side][0], IDX_Q[m_side][1], IDX_Q[m_side][2], IDX_Q[m_side][3]}; normalize(w);
+      Vec3 tw{IDX_T[m_side][0], IDX_T[m_side][1], IDX_T[m_side][2]};
+      for (int i : {1, 26, 27, 28, 29, 30}) {
+        Vec3 bp{bones[i].position.v[0], bones[i].position.v[1], bones[i].position.v[2]};
+        Quat bq{bones[i].orientation.x, bones[i].orientation.y, bones[i].orientation.z, bones[i].orientation.w};
+        Vec3 np = qrot(w, bp); Quat nq = qmul(w, bq); normalize(nq);
+        bones[i].position = {float(tw.x + np.x), float(tw.y + np.y), float(tw.z + np.z), 1.0f};
+        bones[i].orientation = {float(nq.w), float(nq.x), float(nq.y), float(nq.z)};
+      }
     }
     // Live-Test Hand Lab (2026-12-14): Finger "zittern und ruckeln" - Skelett kam nur mit Kamerarate (30/60 Hz) in Stufen.
     // Jetzt Ziel merken; Skelett() fuehrt die angezeigten Knochen in jedem Frame weich nach (SKEL_TAU_S).

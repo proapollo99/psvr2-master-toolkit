@@ -181,6 +181,17 @@ def schreibe_obj(name, V, N, F, U, kern, huelle):
         f.write(f"usemtl {name}\n"); f.writelines(f"f {a+1}/{T[a]}/{a+1} {b+1}/{T[b]}/{b+1} {c+1}/{T[c]}/{c+1}\n" for a, b, c in F)
     return d, len(V), len(F)
 
+# Index-Konvention (wie driver.cpp IDX_T/IDX_Q): der Treiber meldet jetzt die Controller-Wurzel statt des Handgelenks.
+# Das Modell (im Handgelenksrahmen gebaut) wird deshalb mit W in den Wurzelrahmen gelegt: v' = W v.
+IDX_T = {"left": (0.0427, 0.0374, -0.1630), "right": (-0.0427, 0.0374, -0.1630)}
+IDX_Q = {"left": (0.3819, -0.0754, 0.0841, 0.9173), "right": (0.3819, 0.0754, -0.0841, 0.9173)}
+def index_raum(V, N, name):
+    seite = "left" if "left" in name else "right" if "right" in name else None
+    if seite is None or os.environ.get("INDEXRAUM", "1") == "0": return V, N
+    x, y, z, w = np.array(IDX_Q[seite]) / np.linalg.norm(IDX_Q[seite])
+    R = np.array([[1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)], [2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)], [2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)]])
+    return np.asarray(V) @ R.T + np.array(IDX_T[seite]), np.asarray(N) @ R.T
+
 def schreibe_obj_cc0(name, V, N, F, UVc, textur, kern, umriss):
     """OBJ mit UV je Dreiecksecke. textur: PNG-Datei der Quelle (wird kopiert) oder None (16x4-Farbtextur aus kern/umriss)."""
     d = os.path.join(ZIEL, name); os.makedirs(d, exist_ok=True)
@@ -192,6 +203,7 @@ def schreibe_obj_cc0(name, V, N, F, UVc, textur, kern, umriss):
     Uu, ui = np.unique(np.round(U, 5), axis=0, return_inverse=True); ui = ui.reshape(-1, 3) + 1
     with open(os.path.join(d, name + ".obj"), "w", encoding="ascii") as f:
         f.write(f"# PSVR2-Hand {name}: Netz " + ("WebXR generic-hand (immersive-web/webxr-input-profiles, MIT, (c) 2019 Amazon)" if cc0hand.ART == "webxr" else "CC0 (Godot XR Tools Hand, DigitalN8m4r3, CC0 1.0)") + f", Loop-unterteilt, LBS, Meter\nmtllib {name}.mtl\no {name}\n")
+        V, N = index_raum(V, N, name)
         f.writelines(f"v {x:.5f} {y:.5f} {z:.5f}\n" for x, y, z in V)
         f.writelines(f"vt {u:.5f} {v:.5f}\n" for u, v in Uu)
         f.writelines(f"vn {x:.3f} {y:.3f} {z:.3f}\n" for x, y, z in N)
