@@ -34,6 +34,7 @@ bool finite3(const float *v, int n) { for (int i = 0; i < n; ++i) if (!std::isfi
 // mit -> keine Treppen bei 30 Hz Kamera, kaum Verzoegerung. In Bildluecken (Bewegungsunschaerfe) gleitet die Hand hoechstens VORAUS_MAX_S weiter.
 constexpr double VORAUS_MAX_S = 0.12;
 constexpr double TAU_S = 0.025;
+constexpr double SKEL_TAU_S = 0.030;      // Nachfuehrzeit der Fingerknochen (Skelett) je Frame
 constexpr double HALTE_S = 0.4;           // so lange bleibt die letzte Lage sichtbar (Rand: kurz verloren -> nicht verschwinden)
 bool normalize(Quat &q);
 Vec3 qlog(Quat q) {   // Einheitsquaternion -> Drehvektor (rad)
@@ -335,8 +336,9 @@ class HandDevice : public ITrackedDeviceServerDriver {
       bones[i].position = {bp[0], bp[1], bp[2], 1.0f};
       bones[i].orientation = {float(q.w), float(q.x), float(q.y), float(q.z)};   // HmdQuaternionf_t: w,x,y,z
     }
-    VRDriverInput()->UpdateSkeletonComponent(m_skel, VRSkeletalMotionRange_WithController, bones, 31);
-    VRDriverInput()->UpdateSkeletonComponent(m_skel, VRSkeletalMotionRange_WithoutController, bones, 31);
+    // Live-Test Hand Lab (2026-12-14): Finger "zittern und ruckeln" - Skelett kam nur mit Kamerarate (30/60 Hz) in Stufen.
+    // Jetzt Ziel merken; Skelett() fuehrt die angezeigten Knochen in jedem Frame weich nach (SKEL_TAU_S).
+    std::memcpy(m_bt, bones, sizeof m_bt); m_btOk = true;
     float pinch = std::isfinite(h.pinch) ? std::min(1.f, std::max(0.f, h.pinch)) : 0.f;
     float grip = std::isfinite(h.grip) ? std::min(1.f, std::max(0.f, h.grip)) : 0.f;
     VRDriverInput()->UpdateScalarComponent(m_trigVal, pinch, 0.0);
@@ -346,6 +348,24 @@ class HandDevice : public ITrackedDeviceServerDriver {
     m_inputAktiv = true; m_inputT = nowSeconds();
   }
 
+public:
+  void Skelett() {
+    if (!m_btOk || !m_skel) return;
+    const double now = nowSeconds(); double dt = now - m_skT; m_skT = now;
+    double a = (!m_bdOk || dt <= 0 || dt > 0.2) ? 1.0 : 1.0 - std::exp(-dt / SKEL_TAU_S);
+    for (int i = 0; i < 31; ++i) {
+      if (a >= 1.0) { m_bd[i] = m_bt[i]; continue; }
+      for (int k = 0; k < 3; ++k) { float *d = &m_bd[i].position.v[k]; *d = float(*d + a * (m_bt[i].position.v[k] - *d)); }
+      Quat q0{m_bd[i].orientation.x, m_bd[i].orientation.y, m_bd[i].orientation.z, m_bd[i].orientation.w};
+      Quat q1{m_bt[i].orientation.x, m_bt[i].orientation.y, m_bt[i].orientation.z, m_bt[i].orientation.w};
+      Quat q = slerp(q0, q1, a); normalize(q); m_bd[i].orientation = {float(q.w), float(q.x), float(q.y), float(q.z)};
+    }
+    m_bdOk = true;
+    VRDriverInput()->UpdateSkeletonComponent(m_skel, VRSkeletalMotionRange_WithController, m_bd, 31);
+    VRDriverInput()->UpdateSkeletonComponent(m_skel, VRSkeletalMotionRange_WithoutController, m_bd, 31);
+  }
+private:
+  VRBoneTransform_t m_bt[31], m_bd[31]; bool m_btOk = false, m_bdOk = false; double m_skT = -1.0;
   int m_side; std::string m_serial; uint32_t m_id = k_unTrackedDeviceIndexInvalid; PropertyContainerHandle_t m_container = 0;
   VRInputComponentHandle_t m_skel = 0, m_trigClick = 0, m_trigVal = 0, m_gripVal = 0, m_gripClick = 0;
   DriverPose_t m_pose{};
@@ -382,7 +402,7 @@ class Provider : public IServerTrackedDeviceProvider {
     VRServerDriverHost()->GetRawTrackedDevicePoses(0.f, poses, k_unMaxTrackedDeviceCount);
     pushHist(poses[k_unTrackedDeviceIndex_Hmd]);
     if (m_hands[0] && m_hands[1]) { m_hands[0]->SetOther(m_hands[1]->Id()); m_hands[1]->SetOther(m_hands[0]->Id()); }
-    for (int s = 0; s < 2; ++s) if (m_hands[s]) m_hands[s]->Update(&feed, ok, poses);
+    for (int s = 0; s < 2; ++s) if (m_hands[s]) { m_hands[s]->Update(&feed, ok, poses); m_hands[s]->Skelett(); }
   }
   bool ShouldBlockStandbyMode() override { return false; }
   void EnterStandby() override {}
