@@ -5,9 +5,9 @@ Voraussetzung: SteamVR laeuft, Headset getragen."""
 import argparse, os, pickle, ctypes, mmap, struct, subprocess, sys, time, numpy as np, cv2, openvr, mediapipe as mp
 from concurrent.futures import ThreadPoolExecutor
 from mediapipe.tasks.python import vision, BaseOptions
-import geom, steuerung, handposen
+import geom, steuerung, handposen, armband
 from tracker import Tracker
-from retarget import m2q
+from retarget import m2q, q2m
 
 FEED_SIZE = 24 + 2 * (16 + 12 + 16 + 31 * 16 * 2)
 FEED_VERSION = 3          # 3: Kopf-Flags (Modus, Aussehen) + je Hand Controller-Index/Versatz (+ Handform-Variante Bit 16-23)
@@ -46,6 +46,43 @@ class Auge:
         eye = self.clahe.apply(np.ascontiguousarray(img))
         r = self.det.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(eye, cv2.COLOR_GRAY2RGB)), ts)
         return [(hd[0].category_name, np.array([[p.x * self.E, p.y * self.h] for p in lm])) for lm, hd in zip(r.hand_landmarks, r.handedness)]
+
+# Live-Test Hand Lab (2026-12-14): "Haende beim Haengenlassen viel zu weit oben, als ob die Arme zu kurz waeren". Mitschnitt: die
+# Kameras sehen die Hand bis ~50 cm unter dem Kopf, verloren wurde sie im Mittel bei -22 cm (Kopfraum) -> das Spiel hielt sie dort.
+# Verschwindet eine Hand unten aus dem Bild, sinkt sie jetzt in 0,5 s zur Haengeposition neben dem Koerper (Drehung/Finger bleiben).
+SINK_AB, SINK_ZIEL, SINK_S, SINK_MAX = -0.28, (0.20, -0.68, -0.08), 0.5, 5.0
+def absinken(out, frisch, Rk, tk, tc, sink):
+    out = list(out)
+    for s in (0, 1):
+        if frisch[s] and out[s] is not None:
+            sink[s] = (tc, (np.asarray(out[s]["pos"]) - tk) @ Rk, out[s]); continue
+        if sink[s] is None: continue
+        t0, h0, o0 = sink[s]
+        if h0[1] > SINK_AB or tc - t0 > SINK_MAX: continue
+        ziel = np.array([SINK_ZIEL[0] * (1 if s == 1 else -1), SINK_ZIEL[1], SINK_ZIEL[2]])
+        u = min(1.0, (tc - t0) / SINK_S); u = u * u * (3 - 2 * u)
+        o = dict(o0); o["pos"] = (h0 + u * (ziel - h0)) @ Rk.T + tk; out[s] = o
+    return out
+
+# Armband-Marker (2026-12-14, Vorschlag des Besitzers): solange MediaPipe die Hand frisch sieht, lernt MarkerKalib den festen Versatz
+# Marker -> Handgelenk-Pose; faellt die Hand aus (Handflaeche zu sich, gedrehte Faust, schnelle Bewegung), traegt der Marker Lage
+# und Drehung weiter (Finger/Form bleiben auf dem letzten Stand). Ohne Marker im Bild aendert sich nichts.
+def armband_lage(out, frisch, mk_px, Rk, tk, mkal, mletzt, mstat):
+    posen = armband.marker_posen(mk_px[0], mk_px[1]) if mk_px[0] and mk_px[1] else {}
+    if not posen: return out, frisch
+    mstat["gesehen"] += 1
+    welt = {i: (Rk @ m + tk, Rk @ R, g) for i, (m, R, g) in posen.items()}
+    out, frisch = list(out), list(frisch)
+    for s in (0, 1):
+        if frisch[s] and out[s] is not None:
+            mletzt[s] = out[s]
+            for i, (m, R, _) in welt.items():
+                if armband.SEITE[i] == s: mkal.lerne(i, m, R, np.asarray(out[s]["pos"], float), q2m(out[s]["quat"])); mstat["gelernt"] += 1
+        elif mletzt[s] is not None:
+            h = mkal.hand(welt, s)
+            if h is not None:
+                o = dict(mletzt[s]); o["pos"] = h[0]; o["quat"] = np.asarray(m2q(h[1]), float); out[s] = o; frisch[s] = True; mstat["getragen"] += 1
+    return out, frisch
 
 def m34(m): return np.array([[m[r][c] for c in range(4)] for r in range(3)])
 
@@ -138,7 +175,7 @@ def main(argv=None):
     beob = steuerung.Beobachter(); einst = beob.aktuell(); print("Modus:", einst["modus"], "Aussehen:", einst["aussehen"], flush=True)
     vs = openvr.init(openvr.VRApplication_Background); cam = openvr.VRTrackedCamera(); hmd = openvr.k_unTrackedDeviceIndex_Hmd
     w, h, size = cam.getCameraFrameSize(hmd, 0); E = w // 2
-    augen = [Auge(E, h), Auge(E, h)]; pool = ThreadPoolExecutor(2)
+    augen = [Auge(E, h), Auge(E, h)]; pool = ThreadPoolExecutor(4)
     arr = (openvr.HmdMatrix34_t * 2)()
     vs.getArrayTrackedDeviceProperty(hmd, openvr.Prop_CameraToHeadTransforms_Matrix34_Array, openvr.k_unHmdMatrix34PropertyTag, arr, ctypes.sizeof(arr))
     geom.T = [np.array([[arr[i].m[r][c] for c in range(4)] for r in range(3)]) for i in range(2)]
@@ -146,7 +183,9 @@ def main(argv=None):
     geom.T, korr = controller_abgleich.anwenden(geom.T)
     if korr: print(f"Kamerakorrektur aus {korr.get('quelle')} aktiv (kamera_korrektur.json; Datei loeschen = aus)", flush=True)
     tr = Tracker(); kal = [steuerung.ControllerKalib(), steuerung.ControllerKalib()]; geste = steuerung.Gesten()
-    form = [handposen.Formwahl("left"), handposen.Formwahl("right")]   # Handform-Variante des Rendermodells je Seite
+    form = [handposen.Formwahl("left"), handposen.Formwahl("right")]
+    mkal = armband.MarkerKalib(); mletzt = [None, None]; mstat = {"gesehen": 0, "gelernt": 0, "getragen": 0}   # Armband-Marker
+    sink = [None, None]                                                   # letzte frische Hand je Seite (Kopfraum) fuer absinken()   # Handform-Variante des Rendermodells je Seite
     ctrl_idx, t_suche = [None, None], -1e9; qpf = qpc_frequenz(); tc_vorher = 0.0; fehler = 0
     mm = mmap.mmap(-1, FEED_SIZE, tagname=a.feed)
     handle = cam.acquireVideoStreamingService(hmd); buf = (ctypes.c_ubyte * size)(); last = -1
@@ -166,7 +205,7 @@ def main(argv=None):
                 del alter[:-60]
                 print(f"{(n - n_status) / (jetzt - t_status):.0f} Bilder/s, Alter {np.mean(alter) * 1000 if alter else float('nan'):.0f} ms, Modus {einst['modus']}, "
                       f"Haende L={tr.ausgabe[0] is not None} R={tr.ausgabe[1] is not None}, Kalib {kal[0].n}/{kal[1].n}, Kopf {KOPF_Z}, "
-                      f"Strom-Neustarts {neustarts}, Strom-Fehler {strom_fehler}, Fehler {fehler}", flush=True)
+                      f"Strom-Neustarts {neustarts}, Strom-Fehler {strom_fehler}, Fehler {fehler}, Armband {mstat} kalibriert {sorted(mkal.fertig)}", flush=True)
                 t_status, n_status = jetzt, n
                 if os.path.exists(stopdatei):
                     print("STOP-Datei gefunden -> sauber beenden", flush=True)
@@ -209,7 +248,9 @@ def main(argv=None):
             tc = max(tc, tc_vorher + 1e-4); tc_vorher = tc           # Zeit laeuft fuer die Filter nie rueckwaerts
             try:
                 g = np.frombuffer(buf, np.uint8).reshape(h, w, 4)[:, :, 0]
+                mk_f = [pool.submit(armband.erkenne, g[:, e * E:(e + 1) * E]) for e in (0, 1)]   # Armband-Marker parallel zur Handerkennung
                 found = list(pool.map(lambda e: augen[e].run(g[:, e * E:(e + 1) * E], n * 17), (0, 1)))
+                mk_px = [f.result() for f in mk_f]
                 if auf is not None:
                     try: auf.kamera(g, E, found, tc - t0, f"t={tc - t0:7.2f}s  L={tr.ausgabe[0] is not None} R={tr.ausgabe[1] is not None}  Modus {einst['modus']}")
                     except Exception as ex: print("Aufzeichnung aus:", type(ex).__name__, ex, flush=True); auf.zu(); auf = None
@@ -235,6 +276,8 @@ def main(argv=None):
                             kal[s] = steuerung.ControllerKalib(); print(f"Controller {'links' if s == 0 else 'rechts'}: Geraet {neu[s]}", flush=True)
                     ctrl_idx = neu
                 cp = controller_posen(vs, ctrl_idx, time.perf_counter() - tc)
+                if kp is not None: out, frisch = armband_lage(out, frisch, mk_px, Rk, tk, mkal, mletzt, mstat)
+                if kp is not None: out = absinken(out, frisch, Rk, tk, tc, sink)
                 teile = []; gekoppelt = False
                 for s in (0, 1):
                     var = form[s].update(out[s]["lm"] if frisch[s] else None, out[s].get("p2d") if frisch[s] else None) << 16    # Treiber zeigt das passend gebeugte Handmodell
