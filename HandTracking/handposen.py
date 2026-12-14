@@ -89,17 +89,18 @@ class Formwahl:
     def _stufe(self, f, x):
         w = self.stufe_m[f]; s = self.st[f]
         best = int(np.argmin(np.abs(w - x)))
-        if best != s and abs(x - w[s]) - abs(x - w[best]) < 0.3 * abs(w[best] - w[s]): best = s   # Hysterese
+        if best != s and abs(x - w[s]) - abs(x - w[best]) < 0.45 * abs(w[best] - w[s]): best = s   # Hysterese (Live-Test 4: gedrehte Faust oeffnete sich kurz)
         return best
-    def update(self, Q):
+    def update(self, Q, p2d=None):
         if Q is None: return self.k
         m = merkmale(np.asarray(Q))
+        if p2d is not None and m[5] < 1.8: m[5] = min(m[5], p2d)        # Bildabstand (Tracker.pinch_2d), 3D nur als Plausibilitaet
         x = [m[0], m[1], m[2], (m[3] + m[4]) / 2]
         neu = [self._stufe(f, x[f]) for f in range(4)]
         k = STUFEN.index(tuple(neu))
         if m[5] < 0.45 and neu[1] < 2: k = PINCH_ZU if neu[2] == 2 and neu[3] == 2 else PINCH   # Daumen an Zeigefinger
         if k != self.k:
             self.n = self.n + 1 if k == self.kand else 1; self.kand = k
-            if self.n >= 2: self.k, self.n = k, 0; self.st = list(STUFEN[k]) if k < len(STUFEN) else neu
+            if self.n >= 3: self.k, self.n = k, 0; self.st = list(STUFEN[k]) if k < len(STUFEN) else neu
         else: self.n = 0
         return self.k

@@ -237,18 +237,29 @@ class Tracker:
         o["pinch"] = max(o["pinch"], 0.9) if self.klick[side] else min(o["pinch"], 0.8)
         self.glatt[side] = g; self.ausgabe[side] = o; self.gueltig[side] = now; return True
 
+    def pinch_2d(self, s, px):
+        """Live-Test 4 (2026-12-14): Pinch rechts nie erkannt - die 3D-Daumenspitze der rechten Hand liegt zu weit weg (Pinch-Abstand
+        P10 3D: rechts 1,19 / links 0,49), im Bild pinchen beide Haende gleich oft (2D < 0,45: 17 % / 19 %). Daher zusaetzlich der
+        Bildabstand Daumen-Zeigefingerspitze (kleinster der beiden Augen, auf die Handflaechenlaenge im Bild normiert)."""
+        v = [3.0 * float(np.linalg.norm(p[4] - p[8])) / max(float(np.linalg.norm(p[9] - p[0])), 1.0) for p in px if np.linalg.norm(p[9] - p[0]) > 20]
+        o = self.ausgabe[s]
+        if not v or o is None: return
+        p2 = min(v); o["p2d"] = p2
+        if p2 < 0.40 or (self.klick[s] and p2 < 0.60):
+            self.klick[s] = True; o["pinch"] = max(o["pinch"], 0.9)
+
     def update(self, found, now, R=None, t=None):
         """found[e] = [(Label, Pixel(21,2)), ...] je Auge; R (3x3), t (3): Kopf->Treiberraum zum Aufnahmezeitpunkt.
         Alles Weitere (Filter, Spuren, Ausgabe) laeuft im Treiberraum. -> [links, rechts] (dict oder None)"""
         R = np.eye(3) if R is None else np.asarray(R); t = np.zeros(3) if t is None else np.asarray(t)
         cand = sorted(((r[1], i, j, r[0]) for i, (_, a) in enumerate(found[0]) for j, (_, b) in enumerate(found[1]) if (r := stereo(a, b))), key=lambda c: c[0])
-        used = [set(), set()]; paare = []
+        used = [set(), set()]; paare = []; px_paar = []
         for gap, i, j, P in cand:
             if i in used[0] or j in used[1] or len(paare) == 2: continue
             # P im Kopfraum: Seitenlage (x) nur hier sinnvoll -- im Treiberraum haengt x von der Blickrichtung im Raum ab
             la, lb = found[0][i][0], found[1][j][0]; m = unsicher(found[0][i][1]) | unsicher(found[1][j][1])
             rand = bool(m[[0, 1, 5, 9, 13, 17]].any())
-            used[0].add(i); used[1].add(j); paare.append((P @ R.T + t, la, lb, P, beleg(la, lb, P, rand), sicherer_beleg(la, lb, P, rand), m))
+            used[0].add(i); used[1].add(j); px_paar.append((np.asarray(found[0][i][1]), np.asarray(found[1][j][1]))); paare.append((P @ R.T + t, la, lb, P, beleg(la, lb, P, rand), sicherer_beleg(la, lb, P, rand), m))
         fr = [self.glatt[s] is not None and now - self.gueltig[s] < HALTEN for s in (0, 1)]
         d = lambda a, s: np.linalg.norm(paare[a][0][0] - self.glatt[s][0])
         seiten, sicher = {}, {}
@@ -298,7 +309,7 @@ class Tracker:
             if not self.nimm(s, P, now, neu=neu, maske=m, nur_lage=not sicher.get(k, False)): self.verworfen[s] += 1
             else:
                 self.verworfen[s] = 0; self.nur_mono[s] = False
-                self.Z["stereo"] += 1; L = float(np.linalg.norm(P[9] - P[0])); self.palm[s] = L if self.palm[s] is None else 0.9 * self.palm[s] + 0.1 * L; done.add(s)
+                self.Z["stereo"] += 1; self.pinch_2d(s, px_paar[k]); L = float(np.linalg.norm(P[9] - P[0])); self.palm[s] = L if self.palm[s] is None else 0.9 * self.palm[s] + 0.1 * L; done.add(s)
         for e in (0, 1):
             frei = [(i, lab, px) for i, (lab, px) in enumerate(found[e]) if i not in used[e]]
             ml = self.mono_lab[e]

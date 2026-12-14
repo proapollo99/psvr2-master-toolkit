@@ -237,7 +237,7 @@ def main(argv=None):
                 cp = controller_posen(vs, ctrl_idx, time.perf_counter() - tc)
                 teile = []; gekoppelt = False
                 for s in (0, 1):
-                    var = form[s].update(out[s]["lm"] if frisch[s] else None) << 16    # Treiber zeigt das passend gebeugte Handmodell
+                    var = form[s].update(out[s]["lm"] if frisch[s] else None, out[s].get("p2d") if frisch[s] else None) << 16    # Treiber zeigt das passend gebeugte Handmodell
                     if cp[s] is not None and kal[s].ruhe_pruefen(cp[s][1], tc): print(f"Kopplung {s} geloest (Controller liegt still, Hand nicht daran)", flush=True)
                     if cp[s] is not None and frisch[s]:
                         if kal[s].bereit and kal[s].abweichung(cp[s][0], cp[s][1], out[s], tc): print(f"Kopplung {s} geloest (Controller weg von der Hand)", flush=True)
