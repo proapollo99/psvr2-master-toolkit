@@ -1,0 +1,13 @@
+{
+  "controller_type": "knuckles",
+  "description": "Pruefbindung: Skelett beider Haende fuer pruef_live.py",
+  "name": "psvr2hands Pruefung",
+  "bindings": {
+    "/actions/demo": {
+      "skeleton": [
+        { "output": "/actions/demo/in/lefthand_anim", "path": "/user/hand/left/input/skeleton/left" },
+        { "output": "/actions/demo/in/righthand_anim", "path": "/user/hand/right/input/skeleton/right" }
+      ]
+    }
+  }
+}

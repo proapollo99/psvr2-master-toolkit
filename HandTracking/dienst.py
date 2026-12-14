@@ -1,0 +1,271 @@
+"""Handtracking-Dienst: PSVR2-Kamerastream -> MediaPipe -> 3D -> Skelett -> Shared Memory fuer den SteamVR-Treiber.
+Aufruf: dienst.py [Sekunden (0 = bis Strg+C)] [--modus haende|controller] [--aussehen quest3|hell|dunkel|controller|unsichtbar]
+Modus/Aussehen stehen in einstellungen.json (umschalten auch mit modus.py oder Geste: links Daumen an kleinen Finger 1,5 s).
+Voraussetzung: SteamVR laeuft, Headset getragen."""
+import argparse, os, pickle, ctypes, mmap, struct, subprocess, sys, time, numpy as np, cv2, openvr, mediapipe as mp
+from concurrent.futures import ThreadPoolExecutor
+from mediapipe.tasks.python import vision, BaseOptions
+import geom, steuerung, handposen
+from tracker import Tracker
+from retarget import m2q
+
+FEED_SIZE = 24 + 2 * (16 + 12 + 16 + 31 * 16 * 2)
+FEED_VERSION = 3          # 3: Kopf-Flags (Modus, Aussehen) + je Hand Controller-Index/Versatz (+ Handform-Variante Bit 16-23)
+FEED_NAME = "Local\\PSVR2HandTrackingFeed"
+STILLSTAND_S = 1.0        # so lange ohne neues Kamerabild -> Videostrom neu anfordern
+HIER = os.path.dirname(os.path.abspath(__file__))
+AUFNAHMEN = os.path.join(HIER, "aufnahmen")   # Mitschnitte (je Lauf eigene Datei mit Zeitstempel, nie ueberschreiben)
+geom.undistort.__defaults__ = (14,)
+
+def blob(h, hflags=0, pose=None):
+    """h = Tracker-/Controller-Ausgabe oder None; pose = (pos, quat) ueberschreibt die Pose (Controller-Versatz)."""
+    if h is None and pose is None: return struct.pack("<IffI", 0, 0, 0, hflags) + bytes(12 + 16 + 31 * 32)
+    pos, quat = pose if pose is not None else (h["pos"], h["quat"])
+    if h is None: return struct.pack("<IffI", 0, 0, 0, hflags) + struct.pack("<3f", *pos) + struct.pack("<4f", *quat) + bytes(31 * 32)
+    bp = b"".join(struct.pack("<4f", *p, 1.0) for p in h["bone_pos"]); bq = b"".join(struct.pack("<4f", *q) for q in h["bone_quat"])
+    return struct.pack("<IffI", 1, h["pinch"], h["grip"], hflags) + struct.pack("<3f", *pos) + struct.pack("<4f", *quat) + bp + bq
+
+def schreibe(mm, seq, teile, t, flags):
+    """t = Aufnahmezeit des Kamerabilds in QPC-Sekunden; Posen im Treiberraum (Raw) bzw. Versatz im Controllerraum."""
+    mm.seek(8); mm.write(struct.pack("<I", (seq * 2 - 1) & 0xFFFFFFFF))           # ungerade = Schreibvorgang
+    mm.seek(12); mm.write(struct.pack("<I", flags)); mm.write(struct.pack("<d", t))
+    mm.seek(24); mm.write(teile[0] + teile[1])
+    mm.seek(0); mm.write(struct.pack("<II", 0x31544850, FEED_VERSION))
+    mm.seek(8); mm.write(struct.pack("<I", (seq * 2) & 0xFFFFFFFF))
+
+class Auge:
+    """Ein Auge: eigener Detektor im Video-Modus (Tracking zwischen den Bildern) und eigenes CLAHE."""
+    def __init__(self, E, h):
+        o = vision.HandLandmarkerOptions(base_options=BaseOptions(model_asset_path=os.path.join(HIER, "modelle", "hand_landmarker.task")),
+            running_mode=vision.RunningMode.VIDEO, num_hands=2, min_hand_detection_confidence=0.3,
+            min_hand_presence_confidence=0.3, min_tracking_confidence=0.3)
+        self.det = vision.HandLandmarker.create_from_options(o); self.clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
+        self.E, self.h = E, h
+
+    def run(self, img, ts):
+        eye = self.clahe.apply(np.ascontiguousarray(img))
+        r = self.det.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(eye, cv2.COLOR_GRAY2RGB)), ts)
+        return [(hd[0].category_name, np.array([[p.x * self.E, p.y * self.h] for p in lm])) for lm, hd in zip(r.hand_landmarks, r.handedness)]
+
+def m34(m): return np.array([[m[r][c] for c in range(4)] for r in range(3)])
+
+KOPF_Z = {"bild": 0, "aktuell": 0, "keine": 0}   # Herkunft der Kopfpose (Diagnose, im Statusausdruck)
+
+def kopfpose(vs, hdr):
+    """Kopf->Treiberraum (R, t) zum Aufnahmezeitpunkt: Pose aus dem Kamerabild-Kopf (Standing) nach Raw umgerechnet; sonst aktuelle Raw-Pose.
+    Die Bildpose gilt nur, wenn sie zur aktuellen passt (< 0,3 m und < 30 Grad): ein falsch angenommenes Universum faellt so heraus."""
+    cur = vs.getDeviceToAbsoluteTrackingPose(openvr.TrackingUniverseRawAndUncalibrated, 0, 1)[0]
+    c = m34(cur.mDeviceToAbsoluteTracking.m) if cur.bPoseIsValid else None
+    if c is not None and not np.isfinite(c).all(): c = None
+    p = hdr.trackedDevicePose
+    if p.bPoseIsValid:
+        Z = np.vstack([m34(vs.getRawZeroPoseToStandingAbsoluteTrackingPose().m), [0, 0, 0, 1]])
+        raw = (np.linalg.inv(Z) @ np.vstack([m34(p.mDeviceToAbsoluteTracking.m), [0, 0, 0, 1]]))[:3]
+        if np.isfinite(raw).all() and c is not None and np.linalg.norm(raw[:, 3] - c[:, 3]) < 0.3 and \
+                np.trace(raw[:, :3].T @ c[:, :3]) > 1 + 2 * np.cos(np.radians(30)):
+            KOPF_Z["bild"] += 1; return raw[:, :3], raw[:, 3]
+    if c is not None: KOPF_Z["aktuell"] += 1; return c[:, :3], c[:, 3]
+    KOPF_Z["keine"] += 1; return None
+
+def finde_controller(vs):
+    """Echte Controller (nicht unsere virtuellen Haende) -> [Index links, Index rechts] oder None."""
+    res = [None, None]
+    for i in range(1, openvr.k_unMaxTrackedDeviceCount):
+        try:
+            if vs.getTrackedDeviceClass(i) != openvr.TrackedDeviceClass_Controller: continue
+            if vs.getStringTrackedDeviceProperty(i, openvr.Prop_TrackingSystemName_String) == "psvr2hands": continue
+            rolle = vs.getControllerRoleForTrackedDeviceIndex(i)
+            if rolle not in (openvr.TrackedControllerRole_LeftHand, openvr.TrackedControllerRole_RightHand):
+                rolle = vs.getInt32TrackedDeviceProperty(i, openvr.Prop_ControllerRoleHint_Int32)
+        except Exception: continue
+        if rolle == openvr.TrackedControllerRole_LeftHand and res[0] is None: res[0] = i
+        elif rolle == openvr.TrackedControllerRole_RightHand and res[1] is None: res[1] = i
+    return res
+
+def controller_posen(vs, idx, alter):
+    """Raw-Posen der Controller zum Aufnahmezeitpunkt: aktuelle Pose, mit der gemessenen Geschwindigkeit um das Bildalter
+    zurueckgerechnet (keine Annahme ueber negative Vorhersage in OpenVR). -> je Seite (R, p, ruhig) oder None."""
+    try: posen = vs.getDeviceToAbsoluteTrackingPose(openvr.TrackingUniverseRawAndUncalibrated, 0, openvr.k_unMaxTrackedDeviceCount)
+    except Exception: return [None, None]
+    a = float(np.clip(alter, 0, 0.2)); out = []
+    for i in idx:
+        if i is None or not posen[i].bPoseIsValid: out.append(None); continue
+        M = m34(posen[i].mDeviceToAbsoluteTracking.m); v = np.array(posen[i].vVelocity.v[:]); w = np.array(posen[i].vAngularVelocity.v[:])
+        if not (np.isfinite(M).all() and np.isfinite(v).all() and np.isfinite(w).all()): out.append(None); continue
+        th = float(np.linalg.norm(w)) * a; R = M[:, :3]
+        if th > 1e-9:                                                       # Drehung um -w*a (Rodrigues), Weltachsen
+            k = -w / np.linalg.norm(w); K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+            R = (np.eye(3) + np.sin(th) * K + (1 - np.cos(th)) * K @ K) @ R
+        ruhig = bool(np.linalg.norm(v) < 0.15 and np.linalg.norm(w) < 0.5)  # nur in Ruhe kalibrieren (Filterverzug der Kamerapose)
+        out.append((R, M[:, 3] - v * a, ruhig))
+    return out
+
+def qpc_frequenz():
+    f = ctypes.c_int64()
+    return float(f.value) if ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(f)) and f.value > 0 else 1e7
+
+def ansage(text):
+    """Sprachansage im Hintergrund (blockiert den Dienst nicht)."""
+    # direkt aufs Headset (ansage.py): Windows-Standard ist hier der DJ-Controller, dort hoert man im Headset nichts
+    try: subprocess.Popen([sys.executable, os.path.join(HIER, "ansage.py"), text], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except OSError: pass
+
+def sichere(mitschnitt, ziel):
+    """Mitschnitt atomar schreiben (erst .tmp, dann ersetzen): eine halb geschriebene Datei gibt es nie."""
+    try:
+        os.makedirs(os.path.dirname(ziel), exist_ok=True)
+        with open(ziel + ".tmp", "wb") as fh: pickle.dump(list(mitschnitt), fh)
+        os.replace(ziel + ".tmp", ziel); return True
+    except OSError as ex: print("Mitschnitt nicht gespeichert:", ex, flush=True); return False
+
+def flags_von(e): return (1 if e["modus"] == "controller" else 0) | (steuerung.AUSSEHEN.index(e["aussehen"]) << 8)
+
+def argumente(argv):
+    p = argparse.ArgumentParser(description="PSVR2 Handtracking-Dienst")
+    p.add_argument("dauer", nargs="?", type=float, default=0.0, help="Sekunden (0 = bis Strg+C)")
+    p.add_argument("--modus", choices=steuerung.MODI); p.add_argument("--aussehen", choices=steuerung.AUSSEHEN)
+    p.add_argument("--aufzeichnen", action="store_true", help="Testaufzeichnung: Kamerabild mit Handpunkten + VR-Spiegel nach aufnahmen/")
+    p.add_argument("--feed", default=FEED_NAME, help="Name des Shared Memory (Tests: eigener Name, nie der Live-Feed)")
+    a = p.parse_args(argv)
+    if not (0 <= a.dauer < 1e7): p.error("dauer ausserhalb 0..1e7")
+    if not (a.feed.startswith("Local\\") and 6 < len(a.feed) < 128 and a.feed[6:].replace("_", "").replace("-", "").isalnum()): p.error("feed: Local\\<Name> erwartet")
+    return a
+
+def main(argv=None):
+    a = argumente(sys.argv[1:] if argv is None else argv)
+    if a.modus or a.aussehen:
+        e = steuerung.lade(); e.update({k: v for k, v in (("modus", a.modus), ("aussehen", a.aussehen)) if v}); steuerung.speichere(e)
+    beob = steuerung.Beobachter(); einst = beob.aktuell(); print("Modus:", einst["modus"], "Aussehen:", einst["aussehen"], flush=True)
+    vs = openvr.init(openvr.VRApplication_Background); cam = openvr.VRTrackedCamera(); hmd = openvr.k_unTrackedDeviceIndex_Hmd
+    w, h, size = cam.getCameraFrameSize(hmd, 0); E = w // 2
+    augen = [Auge(E, h), Auge(E, h)]; pool = ThreadPoolExecutor(2)
+    arr = (openvr.HmdMatrix34_t * 2)()
+    vs.getArrayTrackedDeviceProperty(hmd, openvr.Prop_CameraToHeadTransforms_Matrix34_Array, openvr.k_unHmdMatrix34PropertyTag, arr, ctypes.sizeof(arr))
+    geom.T = [np.array([[arr[i].m[r][c] for c in range(4)] for r in range(3)]) for i in range(2)]
+    import controller_abgleich
+    geom.T, korr = controller_abgleich.anwenden(geom.T)
+    if korr: print(f"Kamerakorrektur aus {korr.get('quelle')} aktiv (kamera_korrektur.json; Datei loeschen = aus)", flush=True)
+    tr = Tracker(); kal = [steuerung.ControllerKalib(), steuerung.ControllerKalib()]; geste = steuerung.Gesten()
+    form = [handposen.Formwahl("left"), handposen.Formwahl("right")]   # Handform-Variante des Rendermodells je Seite
+    ctrl_idx, t_suche = [None, None], -1e9; qpf = qpc_frequenz(); tc_vorher = 0.0; fehler = 0
+    mm = mmap.mmap(-1, FEED_SIZE, tagname=a.feed)
+    handle = cam.acquireVideoStreamingService(hmd); buf = (ctypes.c_ubyte * size)(); last = -1
+    seq = 0; n = 0; t0 = time.perf_counter(); alter = []; mitschnitt = []
+    auf = None; t_sich = time.perf_counter()
+    ziel = os.path.join(AUFNAHMEN, time.strftime("mitschnitt_%Y-%m-%d_%H%M%S.pkl"))   # ein Lauf = eine Datei, laufend gesichert
+    stopdatei = os.path.join(AUFNAHMEN, "STOP")                                    # sauberes Beenden von aussen: Datei anlegen
+    if a.aufzeichnen:
+        import aufzeichnung
+        auf = aufzeichnung.Aufzeichnung(AUFNAHMEN, time.strftime("%Y-%m-%d_%H%M%S"), oeffne_spiegel=lambda: openvr.VRCompositor().showMirrorWindow())
+    t_bild = t_status = time.perf_counter(); n_status = 0; neustarts = 0; strom_fehler = 0; tc = t0
+    warte = STILLSTAND_S; abgesetzt = False; t_standby_anf = 0.0
+    try:
+        while not a.dauer or time.perf_counter() - t0 < a.dauer:
+            jetzt = time.perf_counter()
+            if jetzt - t_status >= 5.0:                              # Status zeitbasiert: auch ein stehender Videostrom ist sichtbar
+                del alter[:-60]
+                print(f"{(n - n_status) / (jetzt - t_status):.0f} Bilder/s, Alter {np.mean(alter) * 1000 if alter else float('nan'):.0f} ms, Modus {einst['modus']}, "
+                      f"Haende L={tr.ausgabe[0] is not None} R={tr.ausgabe[1] is not None}, Kalib {kal[0].n}/{kal[1].n}, Kopf {KOPF_Z}, "
+                      f"Strom-Neustarts {neustarts}, Strom-Fehler {strom_fehler}, Fehler {fehler}", flush=True)
+                t_status, n_status = jetzt, n
+                if os.path.exists(stopdatei):
+                    print("STOP-Datei gefunden -> sauber beenden", flush=True)
+                    try: os.remove(stopdatei)
+                    except OSError: pass
+                    break
+                if jetzt - t_sich >= 60.0: t_sich = jetzt; sichere(mitschnitt, ziel)   # harter Abbruch verliert hoechstens 1 min
+            if jetzt - t_bild > warte:                               # Videostrom steht (Ursache 2026-12-12: Headset abgesetzt -> Kamera aus)
+                t_bild = jetzt; last = -1
+                if not abgesetzt: seq += 1; schreibe(mm, seq, [blob(None), blob(None)], jetzt, flags_von(einst))   # Treiber: Haende weg statt eingefroren
+                try: stufe = vs.getTrackedDeviceActivityLevel(hmd)
+                except Exception: stufe = -1
+                if stufe == openvr.k_EDeviceActivityLevel_Standby:  # Naeherungssensor aus: nicht dauernd neu anfordern, nur warten
+                    if not abgesetzt: print("Headset abgesetzt (Standby) -> warte, bis es wieder getragen wird", flush=True)
+                    if not abgesetzt: t_standby_anf = jetzt            # erste Neuanforderung erst nach 4 s Standby
+                    abgesetzt = True; warte = 0.25; time.sleep(0.25)
+                    # Live-Test 2026-12-13: Headset meldete weiter Standby, obwohl es wieder getragen wurde -> Kamera blieb aus.
+                    # Darum auch im Standby alle 4 s neu anfordern (kostet nichts, wenn wirklich abgesetzt).
+                    if jetzt - t_standby_anf < 4.0: continue
+                    t_standby_anf = jetzt; print("Standby, Kamera trotzdem neu anfordern", flush=True)
+                elif abgesetzt: print("Headset wieder auf -> Videostrom neu anfordern", flush=True); abgesetzt = False; warte = STILLSTAND_S
+                neustarts += 1
+                print(f"Videostrom steht seit {warte:.1f} s -> neu anfordern ({neustarts}. Mal)", flush=True)
+                warte = min(warte * 2, 8.0)                          # Rueckzug: 1, 2, 4, 8 s, damit der Kameratreiber nicht dauernd Pause/Resume bekommt
+                try: cam.releaseVideoStreamingService(handle)
+                except Exception as ex: print("  Freigabe:", type(ex).__name__, ex, flush=True)
+                time.sleep(0.2)
+                try: handle = cam.acquireVideoStreamingService(hmd)
+                except Exception as ex: print("  Anfordern:", type(ex).__name__, ex, flush=True); time.sleep(1.0)
+                continue
+            try: hdr = cam.getVideoStreamFrameBuffer(handle, 0, buf, size)
+            except Exception as ex:
+                strom_fehler += 1
+                if strom_fehler <= 3 or strom_fehler % 500 == 0: print(f"Videostrom-Fehler ({strom_fehler}x): {type(ex).__name__}: {ex}", flush=True)
+                time.sleep(0.005); continue
+            if hdr.nFrameSequence == last: time.sleep(0.002); continue
+            last = hdr.nFrameSequence; n += 1; t_bild = time.perf_counter(); warte = STILLSTAND_S; abgesetzt = False
+            tc = hdr.ulFrameExposureTime / qpf                      # Aufnahmezeit (QPC-Sekunden)
+            if not 0.0 <= time.perf_counter() - tc < 0.5: tc = time.perf_counter() - 0.03   # unplausibel -> typische Latenz annehmen
+            tc = max(tc, tc_vorher + 1e-4); tc_vorher = tc           # Zeit laeuft fuer die Filter nie rueckwaerts
+            try:
+                g = np.frombuffer(buf, np.uint8).reshape(h, w, 4)[:, :, 0]
+                found = list(pool.map(lambda e: augen[e].run(g[:, e * E:(e + 1) * E], n * 17), (0, 1)))
+                if auf is not None:
+                    try: auf.kamera(g, E, found, tc - t0, f"t={tc - t0:7.2f}s  L={tr.ausgabe[0] is not None} R={tr.ausgabe[1] is not None}  Modus {einst['modus']}")
+                    except Exception as ex: print("Aufzeichnung aus:", type(ex).__name__, ex, flush=True); auf.zu(); auf = None
+                kp = kopfpose(vs, hdr)
+                Rk, tk = kp if kp is not None else (None, None)
+                out = tr.update(found if kp is not None else [[], []], tc, Rk, tk)   # ohne Kopfpose keine Messung (nur Halten)
+                frisch = [out[s] is not None and tr.gueltig[s] >= tc - 1e-9 for s in (0, 1)]   # neue Messung (nicht nur gehalten)
+                # gehaltene Pose (Hand kurz verloren) laenger als 0,15 s: Tasten loslassen, Geste nicht weiterzaehlen
+                out = [o if o is None or frisch[s] or tc - tr.gueltig[s] < 0.15 else dict(o, pinch=0.0, grip=0.0) for s, o in enumerate(out)]
+                einst = beob.aktuell()
+                if einst["geste"] and geste.update(out[0] if frisch[0] else None, tc):   # Umschaltgeste
+                    einst = dict(einst, modus="controller" if einst["modus"] == "haende" else "haende")
+                    try: steuerung.speichere(einst)
+                    except OSError as ex: print("Einstellungen nicht gespeichert:", ex, flush=True)
+                    beob.setze(einst)                                   # sofort gueltig, auch wenn Speichern scheiterte
+                    ansage("Controller-Modus" if einst["modus"] == "controller" else "Hand-Modus"); print("Geste: Modus ->", einst["modus"], flush=True)
+                # Controller-Kopplung: im Controller-Modus immer, im Hand-Modus automatisch, sobald ein echter Controller (am Handgelenk
+                # oder in der Hand) zur Kamerahand passt (Schlusstest: Modus haende -> Controller wurden nie benutzt).
+                if time.perf_counter() - t_suche > 2.0:
+                    neu = finde_controller(vs); t_suche = time.perf_counter()
+                    for s in (0, 1):
+                        if neu[s] != ctrl_idx[s]:
+                            kal[s] = steuerung.ControllerKalib(); print(f"Controller {'links' if s == 0 else 'rechts'}: Geraet {neu[s]}", flush=True)
+                    ctrl_idx = neu
+                cp = controller_posen(vs, ctrl_idx, time.perf_counter() - tc)
+                teile = []; gekoppelt = False
+                for s in (0, 1):
+                    var = form[s].update(out[s]["lm"] if frisch[s] else None) << 16    # Treiber zeigt das passend gebeugte Handmodell
+                    if cp[s] is not None and kal[s].ruhe_pruefen(cp[s][1], tc): print(f"Kopplung {s} geloest (Controller liegt still, Hand nicht daran)", flush=True)
+                    if cp[s] is not None and frisch[s]:
+                        if kal[s].bereit and kal[s].abweichung(cp[s][0], cp[s][1], out[s], tc): print(f"Kopplung {s} geloest (Controller weg von der Hand)", flush=True)
+                        war = kal[s].bereit
+                        if cp[s][2]: kal[s].lerne(cp[s][0], cp[s][1], out[s], now=tc, auto=einst["modus"] == "haende")
+                        if kal[s].bereit and not war: print(f"Kopplung {s} aktiv (Versatz {np.linalg.norm(kal[s].pm) * 100:.1f} cm)", flush=True)
+                    if cp[s] is not None and kal[s].bereit:
+                        hf = (ctrl_idx[s] + 1) | (1 << 8) | var             # Treiber setzt Pose = Controller * Versatz (geringe Latenz)
+                        teile.append(blob(out[s], hf, (kal[s].pm, kal[s].qm))); gekoppelt = True
+                    else: teile.append(blob(out[s], var))
+                fl = flags_von(einst) | (1 if gekoppelt else 0)
+                mitschnitt.append((tc, found, [None if o is None else (o["pos"].copy(), o["quat"].copy()) for o in out],
+                                   None if kp is None else (Rk.copy(), tk.copy()), [None if c is None else (c[0].copy(), c[1].copy()) for c in cp]))
+                if len(mitschnitt) > 20000: del mitschnitt[:10000]
+                seq += 1; schreibe(mm, seq, teile, tc, fl); alter.append(time.perf_counter() - tc)
+            except Exception as ex:                                  # ein fehlerhaftes Bild beendet den Dienst nicht
+                fehler += 1; seq += 1; schreibe(mm, seq, [blob(None), blob(None)], tc, 0)
+                if fehler <= 5 or fehler % 100 == 0: print(f"Fehler bei Bild {n} ({fehler}x): {type(ex).__name__}: {ex}", flush=True)
+                continue
+    except KeyboardInterrupt: pass
+    finally:
+        seq += 1; schreibe(mm, seq, [blob(None), blob(None)], time.perf_counter(), 0)
+        if auf is not None: auf.zu()
+        try: cam.releaseVideoStreamingService(handle)
+        except Exception: pass
+        openvr.shutdown(); pool.shutdown()
+        if sichere(mitschnitt, ziel): print("Mitschnitt:", ziel, flush=True)
+        print("Zaehler:", tr.Z, "Bilder:", n, "in", round(time.perf_counter() - t0, 1), "s, Kopf", KOPF_Z, "Strom-Neustarts", neustarts, "Strom-Fehler", strom_fehler)
+
+if __name__ == "__main__":
+    main()

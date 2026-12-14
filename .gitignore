@@ -45,3 +45,20 @@ mr-demo/build/
 
 # Alte lokale Git-Historie (vor GitHub)
 .git-alt/
+
+# HandTracking: Laufzeitdaten, Sicherungen, erzeugte Dateien und Fremdcode bleiben lokal
+HandTracking/aufnahmen/
+HandTracking/_sicherung*/
+HandTracking/treiber-backup/
+HandTracking/hand_probe/
+HandTracking/stimmen/
+HandTracking/modelle/
+HandTracking/.venv/
+HandTracking/**/__pycache__/
+HandTracking/treiber/extern/
+HandTracking/treiber/psvr2hands/bin/
+HandTracking/treiber/psvr2hands/resources/rendermodels/
+HandTracking/**/*.vor-*
+HandTracking/**/*.pkl
+HandTracking/**/*.mp4
+HandTracking/**/*.npy

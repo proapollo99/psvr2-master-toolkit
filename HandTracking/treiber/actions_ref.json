@@ -1,0 +1,34 @@
+{
+  "actions": [
+    {
+      "name": "/actions/demo/in/righthand_anim",
+      "type": "skeleton",
+      "skeleton": "/skeleton/hand/right"
+    },
+    {
+      "name": "/actions/demo/in/lefthand_anim",
+      "type": "skeleton",
+      "skeleton": "/skeleton/hand/left"
+    }
+  ],
+  "action_sets": [
+    {
+      "name": "/actions/demo",
+      "usage": "leftright"
+    }
+  ],
+  "default_bindings": [
+    {
+      "controller_type": "knuckles",
+      "binding_url": "bindings_knuckles_ref.json"
+    }
+  ],
+  "localization": [
+    {
+      "language_tag": "en_US",
+      "/actions/demo": "Demo",
+      "/actions/demo/in/righthand_anim": "Right Hand",
+      "/actions/demo/in/lefthand_anim": "Left Hand"
+    }
+  ]
+}

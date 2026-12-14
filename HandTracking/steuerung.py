@@ -1,0 +1,141 @@
+"""Modus/Aussehen (einstellungen.json), Controller-am-Handgelenk-Kalibrierung und Umschaltgeste.
+Alle Eingaben (Datei, Messwerte) gelten als nicht vertrauenswuerdig: geprueft, sonst Standardwerte."""
+import json, os, time, numpy as np
+from retarget import q2m, m2q
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+DATEI = os.path.join(HIER, "einstellungen.json")
+MODI = ("haende", "controller")
+AUSSEHEN = ("quest3", "hell", "dunkel", "controller", "unsichtbar")   # Reihenfolge = Kennzahl im Feed (Treiber kennt dieselbe Liste)
+STANDARD = {"modus": "haende", "aussehen": "quest3", "geste": True}
+
+def lade(pfad=DATEI):
+    """-> gepruefte Einstellungen (unbekannte Schluessel/Werte werden verworfen, Fehler -> Standard)."""
+    e = dict(STANDARD)
+    try:
+        if os.path.getsize(pfad) > 4096: return e
+        with open(pfad, encoding="utf-8") as f: d = json.load(f)
+    except Exception: return e                        # auch RecursionError (tief verschachteltes JSON) u. a.
+    if not isinstance(d, dict): return e
+    if d.get("modus") in MODI: e["modus"] = d["modus"]
+    if d.get("aussehen") in AUSSEHEN: e["aussehen"] = d["aussehen"]
+    if isinstance(d.get("geste"), bool): e["geste"] = d["geste"]
+    return e
+
+def speichere(e, pfad=DATEI):
+    """Atomar schreiben (temporaere Datei + Ersetzen), damit der Dienst nie eine halbe Datei liest."""
+    e = {k: e[k] for k in STANDARD}
+    assert e["modus"] in MODI and e["aussehen"] in AUSSEHEN and isinstance(e["geste"], bool)
+    tmp = pfad + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f: json.dump(e, f, indent=2)
+    os.replace(tmp, pfad)
+
+class Beobachter:
+    """Liest einstellungen.json neu, sobald sich Aenderungszeit/Groesse aendern (hoechstens alle 0,5 s)."""
+    def __init__(self, pfad=DATEI): self.pfad, self.sig, self.t, self.e = pfad, None, 0.0, lade(pfad)
+    def aktuell(self):
+        now = time.monotonic()
+        if now - self.t >= 0.5:
+            self.t = now
+            try: st = os.stat(self.pfad); sig = (st.st_mtime_ns, st.st_size)
+            except OSError: sig = None
+            if sig != self.sig: self.sig = sig; self.e = lade(self.pfad)
+        return self.e
+    def setze(self, e):
+        """Eigene Aenderung sofort uebernehmen (kein Zurueckspringen bis zum naechsten Dateivergleich)."""
+        self.e = dict(e); self.t = time.monotonic()
+        try: st = os.stat(self.pfad); self.sig = (st.st_mtime_ns, st.st_size)
+        except OSError: self.sig = None
+
+class ControllerKalib:
+    """Lernt die Lage des Handgelenks im Controllerraum (Controller am Handgelenk oder in der Hand) aus Kamera-Messungen.
+    Start robust (Headset-Test 2026-12-12: rechte Kopplung lernte 25-30 cm Versatz zu einem nicht gehaltenen Controller):
+    - Versatz hoechstens MAX_VERSATZ, erste BEREIT Messungen ueber den Median gefiltert (Ausreisser > 3 cm / > 15 Grad fliegen raus),
+    - bereit erst, wenn der Controller dabei mindestens MIN_WEG bewegt wurde und der Versatz gleich blieb (Hand und Controller
+      bewegen sich gemeinsam; ein liegender Controller neben einer ruhigen Hand koppelt nicht).
+    Loesen: Kamerahand dauerhaft > WEG_M neben der gekoppelten Pose, oder Controller liegt RUHE_S still, ohne dass die Kamera
+    die Hand in dieser Zeit am Controller bestaetigt hat (Controller abgelegt, Hand ausserhalb des Bildes)."""
+    BEREIT = 20
+    MAX_VERSATZ, MIN_WEG = 0.18, 0.10
+    WEG_M, WEG_BILDER = 0.08, 8      # gekoppelte Pose so weit / so oft hintereinander neben der Kamerahand -> Kopplung loesen
+    RUHE_S, RUHE_M = 3.0, 0.02        # Controller so lange / innerhalb so weniger Meter still + keine Kamerabestaetigung -> loesen
+    def __init__(self):
+        self.n, self.pm, self.qm, self.finger, self.abgelehnt, self.weg = 0, np.zeros(3), np.array([0, 0, 0, 1.0]), None, 0, 0
+        self.puffer = []; self.t_bestaetigt = None; self.ruhe = None    # ruhe = (Position, Zeit) seit der Controller still liegt
+    @property
+    def bereit(self): return self.n >= self.BEREIT
+    def _loesen(self): f = self.finger; self.__init__(); self.finger = f; return True
+    def abweichung(self, Rc, pc, o, now=None):
+        """Frische Kamerahand o gegen gekoppelte Pose pruefen. Liegt der Controller dauerhaft woanders (abgelegt, abgeschnallt),
+        wird die Kopplung sofort geloest (statt die Hand ~1 s am Controller zu zeigen). -> True, wenn geloest."""
+        if o is None or not self.bereit: return False
+        d = float(np.linalg.norm(np.asarray(pc) + np.asarray(Rc) @ self.pm - np.asarray(o["pos"])))
+        self.weg = self.weg + 1 if not np.isfinite(d) or d > self.WEG_M else 0
+        if np.isfinite(d) and d <= self.WEG_M * 0.5 and now is not None: self.t_bestaetigt = now
+        if self.weg >= self.WEG_BILDER: return self._loesen()
+        return False
+    def ruhe_pruefen(self, pc, now):
+        """Jedes Bild mit gueltiger Controllerpose aufrufen. -> True, wenn die Kopplung wegen Stillliegen geloest wurde."""
+        if not self.bereit: return False
+        pc = np.asarray(pc, float)
+        if self.ruhe is None or np.linalg.norm(pc - self.ruhe[0]) > self.RUHE_M: self.ruhe = (pc, now); return False
+        if self.t_bestaetigt is None: self.t_bestaetigt = self.ruhe[1]
+        if now - self.ruhe[1] >= self.RUHE_S and now - self.t_bestaetigt >= self.RUHE_S: return self._loesen()
+        return False
+    def lerne(self, Rc, pc, o, _Rk=None, now=None, auto=True):
+        """auto=True (Hand-Modus, automatische Kopplung): Controller muss sich beim Lernen bewegen. auto=False (Controller-Modus,
+        Nutzer hat die Controller bewusst angeschnallt): ruhiges Lernen genuegt."""
+        if o is None: return
+        self.finger = o
+        R = np.asarray(Rc); pc = np.asarray(pc, float); pm = R.T @ (np.asarray(o["pos"]) - pc); qm = m2q(R.T @ q2m(o["quat"]))
+        if not (np.isfinite(pm).all() and np.isfinite(qm).all()) or np.linalg.norm(pm) > self.MAX_VERSATZ: return
+        if not self.bereit:                                              # Start: Puffer, Median, Bewegung des Controllers
+            self.puffer.append((pm, qm, pc)); self.puffer = self.puffer[-2 * self.BEREIT:]
+            if len(self.puffer) < self.BEREIT: return
+            P = np.array([b[0] for b in self.puffer]); med = np.median(P, 0)
+            Q = np.array([b[1] if b[1] @ self.puffer[0][1] >= 0 else -b[1] for b in self.puffer]); qmed = Q.mean(0); qmed /= np.linalg.norm(qmed)
+            ang = np.degrees(2 * np.arccos(np.clip(np.abs(Q @ qmed), 0, 1)))
+            gut = (np.linalg.norm(P - med, axis=1) <= 0.03) & (ang <= 15)
+            C = np.array([b[2] for b in self.puffer])[gut]
+            weg = float(np.max(np.linalg.norm(C[:, None] - C[None], axis=2))) if len(C) > 1 else 0.0
+            if gut.sum() >= int(0.75 * self.BEREIT) and (weg >= self.MIN_WEG or not auto):
+                q = Q[gut].mean(0); self.pm = P[gut].mean(0); self.qm = q / np.linalg.norm(q); self.n = max(self.BEREIT, int(gut.sum())); self.puffer = []
+                if now is not None: self.t_bestaetigt = now
+            return
+        if qm @ self.qm < 0: qm = -qm
+        ang = np.degrees(2 * np.arccos(np.clip(abs(qm @ self.qm), 0, 1)))
+        if np.linalg.norm(pm - self.pm) > 0.03 or ang > 15:
+            self.abgelehnt += 1
+            if self.abgelehnt >= 60: self._loesen()                     # Controller umgeschnallt: neu lernen
+            return
+        self.abgelehnt = 0
+        a = 1.0 / (self.n + 1) if self.n < 100 else 0.01
+        self.pm = self.pm + a * (pm - self.pm); q = self.qm + a * (qm - self.qm)
+        self.qm = q / np.linalg.norm(q); self.n += 1
+
+def verknuepfe(Rc, pc, kal, o):
+    """Controller-Modus: Handpose = Controllerpose * gelernter Versatz; Finger aus der Kamera (o) oder zuletzt bekannt.
+    Gleiche Rechnung wie im Treiber (pos = pc + Rc*pm, q = qc*qm). Ohne fertige Kalibrierung: reine Kamerapose."""
+    if not kal.bereit or Rc is None: return o
+    f = o if o is not None else kal.finger
+    if f is None: return None
+    pos = np.asarray(pc) + np.asarray(Rc) @ kal.pm; quat = m2q(np.asarray(Rc) @ q2m(kal.qm))
+    r = dict(f, pos=pos, quat=quat)
+    if o is None: r["pinch"], r["grip"] = 0.0, 0.0     # ohne Kamerabild keine Tasten halten
+    return r
+
+class Gesten:
+    """Umschaltgeste: linker Daumen an kleinen Finger, 1,5 s halten. Danach erst wieder nach Loslassen + 3 s Pause."""
+    HALTEN, PAUSE, NAH, FERN = 1.5, 3.0, 0.025, 0.045
+    def __init__(self): self.seit, self.gesperrt, self.letzt = None, False, -1e9
+    def update(self, o, t):
+        """o = Ausgabe der linken Hand (mit 'lm', Ruheraum-Landmarks) oder None. -> True genau einmal beim Ausloesen."""
+        if o is None or "lm" not in o: self.seit = None; return False
+        L = np.asarray(o["lm"]); d = np.linalg.norm(L[4] - L[20]); di = np.linalg.norm(L[4] - L[8])
+        if d > self.FERN: self.gesperrt = False
+        if d < self.NAH and di > self.FERN and not self.gesperrt and t - self.letzt > self.PAUSE:
+            if self.seit is None: self.seit = t
+            if t - self.seit >= self.HALTEN:
+                self.seit, self.gesperrt, self.letzt = None, True, t; return True
+        else: self.seit = None
+        return False
