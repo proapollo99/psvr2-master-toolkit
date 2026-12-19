@@ -41,6 +41,7 @@ bool finite3(const float *v, int n) { for (int i = 0; i < n; ++i) if (!std::isfi
 // mit -> keine Treppen bei 30 Hz Kamera, kaum Verzoegerung. In Bildluecken (Bewegungsunschaerfe) gleitet die Hand hoechstens VORAUS_MAX_S weiter.
 constexpr double VORAUS_MAX_S = 0.12;
 constexpr double TAU_S = 0.040;            // Nachtest 2026-12-19 (Mitschnitt nachgerechnet): 25 -> 40 ms = 20-40 % weniger Ruckeln bei gleichem Lagefehler
+constexpr double ANGEMELDET_S = 3.0;        // so lange nach dem letzten Feed-Bild bleiben die Haende in SteamVR angemeldet
 constexpr double SPRUNG_V = 5.0, SPRUNG_M = 0.08;   // schneller und weiter = Versetzen (Wiedereintritt, Seitentausch), keine Bewegung
 constexpr double SKEL_TAU_S = 0.030;      // Nachfuehrzeit der Fingerknochen (Skelett) je Frame
 constexpr double HALTE_S = 0.4;           // so lange bleibt die letzte Lage sichtbar (Rand: kurz verloren -> nicht verschwinden)
@@ -196,9 +197,22 @@ class HandDevice : public ITrackedDeviceServerDriver {
   uint32_t Id() const { return m_id; }
   void SetOther(uint32_t id) { m_otherId = id; }
 
+  // Handtracking laeuft nicht (mehr): Haende in SteamVR als nicht verbunden melden, damit Spiele nur die echten Controller sehen.
+  void Abmelden() {
+    if (m_id == k_unTrackedDeviceIndexInvalid || !m_verbunden) return;
+    releaseInput(); m_cur.ok = m_prev.ok = false; m_ctrlT = m_gemeldetT = m_dispT = -1.0; m_vel = m_vf = m_wf = {0, 0, 0};
+    if (m_vorrang) { m_vorrang = false; VRProperties()->SetInt32Property(m_container, Prop_ControllerHandSelectionPriority_Int32, -100); }
+    DriverPose_t p = m_pose; p.deviceIsConnected = false; p.poseIsValid = false; p.result = TrackingResult_Uninitialized;
+    for (int k = 0; k < 3; ++k) p.vecVelocity[k] = 0.0;
+    m_pose = p; m_verbunden = false;
+    VRServerDriverHost()->TrackedDevicePoseUpdated(m_id, p, sizeof(DriverPose_t));
+    logf_("psvr2hands: %s abgemeldet (Handtracking laeuft nicht)", m_serial.c_str());
+  }
+
   // poses = Raw-Posen aller Geraete (k_unMaxTrackedDeviceCount Eintraege) zum jetzigen Zeitpunkt.
   void Update(const HandFeed *feed, bool feedOk, const TrackedDevicePose_t *poses) {
     if (m_id == k_unTrackedDeviceIndexInvalid) return;
+    if (!m_verbunden) { m_verbunden = true; logf_("psvr2hands: %s angemeldet", m_serial.c_str()); }
     const TrackedDevicePose_t *hmd = &poses[k_unTrackedDeviceIndex_Hmd];
     DriverPose_t p; std::memset(&p, 0, sizeof p);
     p.qWorldFromDriverRotation = {1, 0, 0, 0}; p.qDriverFromHeadRotation = {1, 0, 0, 0};
@@ -413,7 +427,7 @@ private:
   DriverPose_t m_pose{};
   struct Samp { double t = 0; Vec3 p{0, 0, 0}; Quat q{0, 0, 0, 1}; bool ok = false; };
   Samp m_cur, m_prev; double m_lat = -1.0; Vec3 m_vf{0, 0, 0}, m_wf{0, 0, 0}, m_dp{0, 0, 0}; Quat m_dq{0, 0, 0, 1}; double m_dispT = -1.0; Vec3 m_vel{0, 0, 0}; uint32_t m_lastSeq = 0; float m_lastPos[3] = {0, 0, 0}, m_lastQuat[4] = {0, 0, 0, 0};
-  int m_stil = 0, m_var = 0; double m_varT = -1.0; bool m_inputAktiv = false, m_vorrang = false; double m_inputT = -1.0;
+  int m_stil = 0, m_var = 0; double m_varT = -1.0; bool m_inputAktiv = false, m_vorrang = false, m_verbunden = false; double m_inputT = -1.0;
   uint32_t m_otherId = k_unTrackedDeviceIndexInvalid, m_klasseIdx = k_unTrackedDeviceIndexInvalid; bool m_klasseOk = false;
   uint32_t m_ctrlIdx = k_unTrackedDeviceIndexInvalid; double m_ctrlT = -1.0, m_gemeldetT = -1.0; Vec3 m_offP{0, 0, 0}; Quat m_offQ{0, 0, 0, 1};
 };
@@ -424,10 +438,8 @@ class Provider : public IServerTrackedDeviceProvider {
     VR_INIT_SERVER_DRIVER_CONTEXT(ctx);
     if (!openFeed()) logf_("psvr2hands: Shared Memory konnte nicht angelegt werden");
     else if (g_feed) { std::memset(g_feed, 0, sizeof(HandFeed)); }
-    for (int s = 0; s < 2; ++s) {
-      m_hands[s] = new HandDevice(s);
-      VRServerDriverHost()->TrackedDeviceAdded(m_hands[s]->Serial(), TrackedDeviceClass_Controller, m_hands[s]);
-    }
+    logf_("psvr2hands: Treiber bereit, wartet auf Handtracking");   // test_start.ps1 wartet auf diese Zeile
+    for (int s = 0; s < 2; ++s) m_hands[s] = new HandDevice(s);   // angemeldet wird erst, wenn Handtracking laeuft (RunFrame)
     return VRInitError_None;
   }
   void Cleanup() override {
@@ -440,6 +452,14 @@ class Provider : public IServerTrackedDeviceProvider {
   const char *const *GetInterfaceVersions() override { return k_InterfaceVersions; }
   void RunFrame() override {
     HandFeed feed; bool ok = readFeed(feed);
+    const double now = nowSeconds();
+    if (ok && feed.seq != m_seq) { m_seq = feed.seq; m_feedT = now; }
+    if (m_feedT < 0) return;                                        // Handtracking lief noch nie: keine Geraete in SteamVR
+    if (now - m_feedT > ANGEMELDET_S) { for (auto *h : m_hands) if (h) h->Abmelden(); return; }
+    if (!m_hinzu) {
+      m_hinzu = true;
+      for (auto *h : m_hands) if (h) VRServerDriverHost()->TrackedDeviceAdded(h->Serial(), TrackedDeviceClass_Controller, h);
+    }
     TrackedDevicePose_t poses[k_unMaxTrackedDeviceCount];
     VRServerDriverHost()->GetRawTrackedDevicePoses(0.f, poses, k_unMaxTrackedDeviceCount);
     pushHist(poses[k_unTrackedDeviceIndex_Hmd]);
@@ -451,6 +471,7 @@ class Provider : public IServerTrackedDeviceProvider {
   void LeaveStandby() override {}
  private:
   HandDevice *m_hands[2] = {nullptr, nullptr};
+  uint32_t m_seq = 0; double m_feedT = -1.0; bool m_hinzu = false;
 };
 
 Provider g_provider;

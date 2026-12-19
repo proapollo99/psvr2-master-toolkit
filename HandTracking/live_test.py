@@ -28,6 +28,13 @@ def treiber_da(vs):
     sn = [vs.getStringTrackedDeviceProperty(i, openvr.Prop_SerialNumber_String) for i in range(openvr.k_unMaxTrackedDeviceCount) if vs.isTrackedDeviceConnected(i) or vs.getTrackedDeviceClass(i)]
     return {"PSVR2HAND_LEFT", "PSVR2HAND_RIGHT"} <= set(sn)
 
+def treiber_geladen():
+    """Vor dem Dienststart: der Treiber legt den Speicherbereich an, die Haende meldet er erst bei laufendem Dienst an."""
+    import ctypes
+    k = ctypes.WinDLL("kernel32"); k.OpenFileMappingW.restype = ctypes.c_void_p; h = k.OpenFileMappingW(4, False, dienst.FEED_NAME)
+    if h: k.CloseHandle(ctypes.c_void_p(h))
+    return bool(h)
+
 def warte(vs, s):
     """Warten und dabei SteamVR-Ende erkennen: sonst beendet SteamVR dieses Skript hart und der Dienst bleibt ohne Aufsicht."""
     ev = openvr.VREvent_t(); t0 = time.time()
@@ -41,7 +48,7 @@ def main():
     stempel = datetime.now().strftime("%Y-%m-%d_%H%M%S"); stop = os.path.join(AUF, "STOP")
     if os.path.exists(stop): os.remove(stop)
     vs = openvr.init(openvr.VRApplication_Background)
-    if not treiber_da(vs): print("Treiber psvr2hands ist in SteamVR nicht aktiv - Test nicht gestartet"); openvr.shutdown(); return 2
+    if not treiber_geladen(): print("Treiber psvr2hands ist in SteamVR nicht aktiv - Test nicht gestartet"); openvr.shutdown(); return 2
     log = open(os.path.join(AUF, f"live_{stempel}_dienst.log"), "w")
     d = subprocess.Popen([PY, "-u", "dienst.py", "900", "--aufzeichnen"], cwd=HIER, stdout=log, stderr=subprocess.STDOUT); sp = None
     if "--ohne-spiel" not in sys.argv: os.startfile("steam://rungameid/868020")
@@ -50,11 +57,11 @@ def main():
     try:
         t0 = time.time(); seit = None
         while time.time() - t0 < 420 and d.poll() is None:                       # warten: getragen und mindestens eine Hand ununterbrochen 3 s im Bild
-            ok = vs.getTrackedDeviceActivityLevel(0) == openvr.k_EDeviceActivityLevel_UserInteraction and any(valid())
+            ok = vs.getTrackedDeviceActivityLevel(0) == openvr.k_EDeviceActivityLevel_UserInteraction and any(valid()) and treiber_da(vs)
             seit = (seit or time.time()) if ok else None
             if ok and time.time() - seit > 3 and time.time() - t0 > 45: break
             warte(vs, 0.2)
-        else: print("Niemand im Headset oder Dienst beendet:", d.poll()); return 1
+        else: print("Niemand im Headset, Haende nicht in SteamVR oder Dienst beendet:", treiber_da(vs), d.poll()); return 1
         sp = subprocess.Popen([PY, "vr_spiegel.py", "400", "15", os.path.join(AUF, f"live_{stempel}_vr.mp4")], cwd=HIER, stdout=log, stderr=subprocess.STDOUT)
         with open(os.path.join(AUF, f"live_{stempel}.csv"), "w", newline="") as fh:
             w = csv.writer(fh); w.writerow(["schritt", "uhrzeit", "qpc_s"])
