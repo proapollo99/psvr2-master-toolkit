@@ -135,12 +135,22 @@ public sealed class GamesPage : PageBase
             var lvl = last.Limit == "OK" ? Level.Ok : last.Limit is "GPU" or "CPU" ? Level.Bad : Level.Warn;
             sp.Children.Add(Ui.Status(lvl, $"Letzte Messung {t:dd.MM. HH:mm}: {Ui.N(last.DisplayHz)} Hz, GPU-Zeit {Ui.N(last.GpuP95, 2)} ms, Spitzen {Ui.N(last.GpuP99, 2)} ms (Budget {Ui.N(last.Budget, 2)} ms), {Ui.N(last.MissRate, 2)} % verpasst – {MeasureResult.VerdictText(last.Limit)}"));
         }
+        var btns = new List<UIElement>
+        {
+            Ui.Btn("Jetzt messen", (_, _) =>
+            {
+                if (!SteamVr.Running) { MessageBox.Show($"SteamVR läuft nicht. Erst SteamVR und „{name}“ starten, dann messen.", "PSVR2 Master Toolkit", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+                MainWindow.Instance.Go<MeasurePage>();
+                _ = MainWindow.Instance.Page<MeasurePage>().StartNow(false);
+            }, false, "Misst das gerade laufende VR-Spiel (Dauer/Vorlauf auf der Seite „Messung“) – prüft die neuen Einstellungen, ändert nichts")
+        };
         if (OwnKeys.Any(s.ContainsKey))
-            sp.Children.Add(Ui.Buttons(Ui.Btn("Auf global zurücksetzen", (_, _) =>
+            btns.Add(Ui.Btn("Auf global zurücksetzen", (_, _) =>
             {
                 if (Ui.Confirm($"Eigene Einstellungen für „{name}“ entfernen? Das Spiel nutzt dann die globalen Werte."))
                     Set(key, "spiel-reset", x => { foreach (var k in OwnKeys) x.Remove(k); });
-            })));
+            }));
+        sp.Children.Add(Ui.Buttons(btns.ToArray()));
         return Ui.Card(name, sp, key);
     }
 }
