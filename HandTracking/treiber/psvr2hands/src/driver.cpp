@@ -42,6 +42,7 @@ bool finite3(const float *v, int n) { for (int i = 0; i < n; ++i) if (!std::isfi
 constexpr double VORAUS_MAX_S = 0.12;
 constexpr double TAU_S = 0.040;            // Nachtest 2026-12-19 (Mitschnitt nachgerechnet): 25 -> 40 ms = 20-40 % weniger Ruckeln bei gleichem Lagefehler
 constexpr double ANGEMELDET_S = 3.0;        // so lange nach dem letzten Feed-Bild bleiben die Haende in SteamVR angemeldet
+constexpr double NEU_S = 0.25;               // Trennzeit beim Wechsel der Handrolle
 constexpr double SPRUNG_V = 5.0, SPRUNG_M = 0.08;   // schneller und weiter = Versetzen (Wiedereintritt, Seitentausch), keine Bewegung
 constexpr double SKEL_TAU_S = 0.030;      // Nachfuehrzeit der Fingerknochen (Skelett) je Frame
 constexpr double HALTE_S = 0.4;           // so lange bleibt die letzte Lage sichtbar (Rand: kurz verloren -> nicht verschwinden)
@@ -255,6 +256,7 @@ class HandDevice : public ITrackedDeviceServerDriver {
       { const bool vr = feed->version >= 3 && frisch && h.valid == 1 && (h.hflags & 0x200u) != 0;
         if (vr != m_vorrang) {
           m_vorrang = vr; VRProperties()->SetInt32Property(m_container, Prop_ControllerHandSelectionPriority_Int32, vr ? 1000 : -100);
+          m_neuBis = now + NEU_S;   // SteamVR wertet den Vorrang nur beim Verbinden aus (Test 2026-12-19): kurz trennen
           logf_("psvr2hands: %s Handrolle %s", m_serial.c_str(), vr ? "Vorrang" : "Controller zuerst"); } }
       if (h.valid == 1 && frisch) m_gemeldetT = now;   // Dienst meldet die Hand weiter (auch nur gehalten): nicht ausblenden
       if (h.valid != 1) { m_cur.ok = false; releaseInput(); }
@@ -334,8 +336,7 @@ class HandDevice : public ITrackedDeviceServerDriver {
         p.qRotation = {m_dq.w, m_dq.x, m_dq.y, m_dq.z};
         if (gleitet) { p.vecVelocity[0] = v.x; p.vecVelocity[1] = v.y; p.vecVelocity[2] = v.z; }
         else { p.vecVelocity[0] = p.vecVelocity[1] = p.vecVelocity[2] = 0.0; }
-        p.poseIsValid = true; p.result = TrackingResult_Running_OK; m_pose = p;
-        VRServerDriverHost()->TrackedDevicePoseUpdated(m_id, p, sizeof(DriverPose_t)); return;
+        p.poseIsValid = true; p.result = TrackingResult_Running_OK; Melde(p); return;
       }
       m_dispT = -1.0;
       double sp = std::sqrt(m_vel.x * m_vel.x + m_vel.y * m_vel.y + m_vel.z * m_vel.z);
@@ -346,11 +347,14 @@ class HandDevice : public ITrackedDeviceServerDriver {
       p.qRotation = {m_cur.q.w, m_cur.q.x, m_cur.q.y, m_cur.q.z};           // HmdQuaternion_t: w,x,y,z
     }
     p.poseIsValid = ok; p.result = ok ? TrackingResult_Running_OK : TrackingResult_Running_OutOfRange;
-    m_pose = p;
-    VRServerDriverHost()->TrackedDevicePoseUpdated(m_id, p, sizeof(DriverPose_t));
+    Melde(p);
   }
 
  private:
+  void Melde(DriverPose_t &p) {
+    if (nowSeconds() < m_neuBis) { p.deviceIsConnected = false; p.poseIsValid = false; p.result = TrackingResult_Uninitialized; }
+    m_pose = p; VRServerDriverHost()->TrackedDevicePoseUpdated(m_id, p, sizeof(DriverPose_t));
+  }
   // Geraeteklasse des Zielgeraets pruefen (nur echte Controller, keine Basisstation/Tracker); Ergebnis je Index zwischengespeichert.
   bool istController(uint32_t idx) {
     if (idx == m_klasseIdx) return m_klasseOk;
@@ -427,7 +431,7 @@ private:
   DriverPose_t m_pose{};
   struct Samp { double t = 0; Vec3 p{0, 0, 0}; Quat q{0, 0, 0, 1}; bool ok = false; };
   Samp m_cur, m_prev; double m_lat = -1.0; Vec3 m_vf{0, 0, 0}, m_wf{0, 0, 0}, m_dp{0, 0, 0}; Quat m_dq{0, 0, 0, 1}; double m_dispT = -1.0; Vec3 m_vel{0, 0, 0}; uint32_t m_lastSeq = 0; float m_lastPos[3] = {0, 0, 0}, m_lastQuat[4] = {0, 0, 0, 0};
-  int m_stil = 0, m_var = 0; double m_varT = -1.0; bool m_inputAktiv = false, m_vorrang = false, m_verbunden = false; double m_inputT = -1.0;
+  int m_stil = 0, m_var = 0; double m_varT = -1.0; bool m_inputAktiv = false, m_vorrang = false, m_verbunden = false; double m_neuBis = -1.0; double m_inputT = -1.0;
   uint32_t m_otherId = k_unTrackedDeviceIndexInvalid, m_klasseIdx = k_unTrackedDeviceIndexInvalid; bool m_klasseOk = false;
   uint32_t m_ctrlIdx = k_unTrackedDeviceIndexInvalid; double m_ctrlT = -1.0, m_gemeldetT = -1.0; Vec3 m_offP{0, 0, 0}; Quat m_offQ{0, 0, 0, 1};
 };
