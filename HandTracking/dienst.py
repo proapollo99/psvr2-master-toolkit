@@ -3,7 +3,7 @@ Aufruf: dienst.py [Sekunden (0 = bis Strg+C)] [--modus haende|controller] [--aus
 Modus/Aussehen stehen in einstellungen.json (umschalten auch mit modus.py oder Geste: links Daumen an kleinen Finger 1,5 s).
 Voraussetzung: SteamVR laeuft, Headset getragen."""
 import argparse, os, pickle, ctypes, mmap, struct, subprocess, sys, time, numpy as np, cv2, openvr, mediapipe as mp
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from mediapipe.tasks.python import vision, BaseOptions
 import geom, steuerung, handposen, armband
 from tracker import Tracker
@@ -141,6 +141,17 @@ def qpc_frequenz():
     f = ctypes.c_int64()
     return float(f.value) if ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(f)) and f.value > 0 else 1e7
 
+def vorrang():
+    """Dienst neben einem Spiel nicht ausbremsen: Prioritaet 'hoeher als normal' und Windows-Stromsparmodus fuer Hintergrundprozesse
+    (EcoQoS) aus. 2026-12-19: Erkennung neben Beat Saber 42-45 statt 16-20 ms je Bildpaar. -> (Prioritaet ok, Drosselung aus)"""
+    class Drossel(ctypes.Structure): _fields_ = [("Version", ctypes.c_uint32), ("ControlMask", ctypes.c_uint32), ("StateMask", ctypes.c_uint32)]
+    try:
+        k = ctypes.WinDLL("kernel32"); k.GetCurrentProcess.restype = ctypes.c_void_p
+        k.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]; k.SetProcessInformation.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+        p = k.GetCurrentProcess(); d = Drossel(1, 1, 0)
+        return bool(k.SetPriorityClass(p, 0x8000)), bool(k.SetProcessInformation(p, 4, ctypes.byref(d), ctypes.sizeof(d)))
+    except (OSError, AttributeError): return False, False
+
 def ansage(text):
     """Sprachansage im Hintergrund (blockiert den Dienst nicht)."""
     # direkt aufs Headset (ansage.py): Windows-Standard ist hier der DJ-Controller, dort hoert man im Headset nichts
@@ -172,7 +183,7 @@ def main(argv=None):
     a = argumente(sys.argv[1:] if argv is None else argv)
     if a.modus or a.aussehen:
         e = steuerung.lade(); e.update({k: v for k, v in (("modus", a.modus), ("aussehen", a.aussehen)) if v}); steuerung.speichere(e)
-    beob = steuerung.Beobachter(); einst = beob.aktuell(); print("Modus:", einst["modus"], "Aussehen:", einst["aussehen"], flush=True)
+    beob = steuerung.Beobachter(); einst = beob.aktuell(); print("Modus:", einst["modus"], "Aussehen:", einst["aussehen"], "Vorrang:", vorrang(), flush=True)
     vs = openvr.init(openvr.VRApplication_Background); cam = openvr.VRTrackedCamera(); hmd = openvr.k_unTrackedDeviceIndex_Hmd
     w, h, size = cam.getCameraFrameSize(hmd, 0); E = w // 2
     augen = [Auge(E, h), Auge(E, h)]; pool = ThreadPoolExecutor(4)
@@ -188,7 +199,19 @@ def main(argv=None):
     sink = [None, None]                                                   # letzte frische Hand je Seite (Kopfraum) fuer absinken()   # Handform-Variante des Rendermodells je Seite
     ctrl_idx, t_suche = [None, None], -1e9; qpf = qpc_frequenz(); tc_vorher = 0.0; fehler = 0
     mm = mmap.mmap(-1, FEED_SIZE, tagname=a.feed)
-    handle = cam.acquireVideoStreamingService(hmd); buf = (ctypes.c_ubyte * size)(); last = -1
+    handle = cam.acquireVideoStreamingService(hmd); puffer = [(ctypes.c_ubyte * size)(), (ctypes.c_ubyte * size)()]; last = -1
+    # Vorlauf (2026-12-19, "Erkennung ist zu langsam"): waehrend Bild k verrechnet wird, laeuft die Erkennung von Bild k+1 schon.
+    # OpenVR wird weiter nur aus diesem Thread aufgerufen; zwei Puffer, damit Bild k beim Holen von k+1 unveraendert bleibt.
+    vorlauf = None; nr = 0; t_marker = -1e9
+    def hole():
+        """Neuestes Kamerabild holen und Erkennung starten -> (hdr, Bild, Hand-Futures, Marker-Futures) oder None (kein neues Bild)."""
+        nonlocal nr
+        b = puffer[nr % 2]; hdr = cam.getVideoStreamFrameBuffer(handle, 0, b, size)
+        if hdr.nFrameSequence == last: return None
+        nr += 1; g = np.frombuffer(b, np.uint8).reshape(h, w, 4)[:, :, 0]; ts = nr * 17
+        # ohne Armband im Bild nur jedes 10. Bild danach suchen (kostet ~4 ms je Bild)
+        mk = [pool.submit(armband.erkenne, g[:, e * E:(e + 1) * E]) for e in (0, 1)] if nr % 10 == 0 or time.perf_counter() - t_marker < 1.0 else None
+        return hdr, g, [pool.submit(augen[e].run, g[:, e * E:(e + 1) * E], ts) for e in (0, 1)], mk
     seq = 0; n = 0; t0 = time.perf_counter(); alter = []; mitschnitt = []
     auf = None; t_sich = time.perf_counter()
     ziel = os.path.join(AUFNAHMEN, time.strftime("mitschnitt_%Y-%m-%d_%H%M%S.pkl"))   # ein Lauf = eine Datei, laufend gesichert
@@ -237,21 +260,25 @@ def main(argv=None):
                 try: handle = cam.acquireVideoStreamingService(hmd)
                 except Exception as ex: print("  Anfordern:", type(ex).__name__, ex, flush=True); time.sleep(1.0)
                 continue
-            try: hdr = cam.getVideoStreamFrameBuffer(handle, 0, buf, size)
+            try:
+                neu_bild, vorlauf = (vorlauf if vorlauf is not None else hole()), None
             except Exception as ex:
                 strom_fehler += 1
                 if strom_fehler <= 3 or strom_fehler % 500 == 0: print(f"Videostrom-Fehler ({strom_fehler}x): {type(ex).__name__}: {ex}", flush=True)
                 time.sleep(0.005); continue
-            if hdr.nFrameSequence == last: time.sleep(0.002); continue
+            if neu_bild is None: time.sleep(0.001); continue
+            hdr, g, hand_f, mk_f = neu_bild
             last = hdr.nFrameSequence; n += 1; t_bild = time.perf_counter(); warte = STILLSTAND_S; abgesetzt = False
             tc = hdr.ulFrameExposureTime / qpf                      # Aufnahmezeit (QPC-Sekunden)
             if not 0.0 <= time.perf_counter() - tc < 0.5: tc = time.perf_counter() - 0.03   # unplausibel -> typische Latenz annehmen
             tc = max(tc, tc_vorher + 1e-4); tc_vorher = tc           # Zeit laeuft fuer die Filter nie rueckwaerts
             try:
-                g = np.frombuffer(buf, np.uint8).reshape(h, w, 4)[:, :, 0]
-                mk_f = [pool.submit(armband.erkenne, g[:, e * E:(e + 1) * E]) for e in (0, 1)]   # Armband-Marker parallel zur Handerkennung
-                found = list(pool.map(lambda e: augen[e].run(g[:, e * E:(e + 1) * E], n * 17), (0, 1)))
-                mk_px = [f.result() for f in mk_f]
+                wait(hand_f + (mk_f or []))                             # beide Augen fertig, bevor das naechste Bild sie benutzt (auch bei Fehler)
+                try: vorlauf = hole()
+                except Exception: vorlauf = None                        # Stromfehler behandelt der naechste Durchlauf
+                found = [f.result() for f in hand_f]
+                mk_px = [f.result() for f in mk_f] if mk_f else [{}, {}]
+                if any(mk_px): t_marker = time.perf_counter()
                 if any(found): t_hand = tc
                 if tc - t_tragen > 1.0:                                 # Datenschutz: abgesetztes Headset filmt den Raum nicht (2026-12-14: 40 min)
                     t_tragen = tc
