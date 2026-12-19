@@ -19,6 +19,7 @@ RAND_Y, RAND_X, BILD = 780.0, 12.0, 1016.0
 HALTEN_AUSGABE = 1.5  # s: so lange bleibt die Hand sichtbar stehen (Hand Lab 2026-12-14: "ploppen auf, gehen weg" -> 0,7 auf 1,5 s)
 MERK = 3.0          # s: so lange darf eine Hand ueber nur ein Auge (Mono) wieder aufgenommen werden
 BESTAETIGEN = 3     # Bilder: so oft hintereinander muss ein Seitenbeleg gegen die laufende Spur stehen, bevor er gilt
+GEGEN_S = 1.0       # s: so weit duerfen Gegenbelege zur natuerlichen Anordnung auseinander liegen
 PALM_STD = 0.085    # m: Handgelenk -> Mittelfinger-Grundgelenk, wenn noch keine Stereo-Messung vorliegt
 # Start einer Hand nur ueber ein Auge: AUS. Ein Auge kann die Seite nicht belegen (Handflaeche fast eben -> Spiegelbild passt auch),
 # MediaPipe-Label kippt bei Kantensicht stabil (Pruefstand 2026-12-13: linke Hand 30 Bilder lang als rechte gestartet).
@@ -218,7 +219,7 @@ class Tracker:
         self.filt = [HandFilter(self.rts[0]), HandFilter(self.rts[1])]; self.klick = [False, False]
         self.glatt = [None, None]; self.gueltig = [0.0, 0.0]; self.palm = [None, None]; self.ausgabe = [None, None]
         self.Z = dict(stereo=0, mono=0, sprung=0, neu=0, rand=0, gehalten=0, mono_start=0)
-        self.gegen = 0; self.mono_lab = [[None, 0], [None, 0]]
+        self.gegen = 0; self.gegen_nat = 0; self.gegen_t = -1e9; self.mono_lab = [[None, 0], [None, 0]]
         self.nur_mono = [False, False]; self.verworfen = [0, 0]   # Spur zuletzt nur ueber Mono gestuetzt; Stereo-Sprungabweisungen in Folge   # Zaehler Gegenbeleg; je Auge (Label, Anzahl in Folge)
 
     def nimm(self, side, P, now, neu=False, maske=None, nur_lage=False):
@@ -270,7 +271,13 @@ class Tracker:
             spur = ((0, 1) if d(0, 0) + d(1, 1) <= d(1, 0) + d(0, 1) else (1, 0)) if all(fr) else None   # kleinste Gesamtbewegung
             if abs(b) >= BELEG_SICHER and paare[0][5] and paare[1][5]:
                 beleg_lr = (0, 1) if b > 0 else (1, 0)
-                if spur is None or spur == beleg_lr or self.gegen + 1 >= BESTAETIGEN: l, r_ = beleg_lr; sicher = {0: True, 1: True}
+                # Mitschnitt 2026-12-13_212527: 2,3 s vertauscht, weil uneindeutige Bilder den Zaehler BESTAETIGEN immer wieder loeschten.
+                # Fuehrt der Beleg zur natuerlichen Anordnung (linke Hand links, Kopfraum), zaehlen auch Belege mit Luecken (< GEGEN_S).
+                # Fuer ueberkreuzte Haende bleibt es streng (direkt hintereinander): MediaPipe-Labels kippen dort einzeln.
+                if spur is not None and spur != beleg_lr and paare[beleg_lr[0]][3][0][0] < paare[beleg_lr[1]][3][0][0]:
+                    self.gegen_nat = self.gegen_nat + 1 if now - self.gegen_t < GEGEN_S else 1; self.gegen_t = now
+                else: self.gegen_nat = 0
+                if spur is None or spur == beleg_lr or max(self.gegen + 1, self.gegen_nat) >= BESTAETIGEN: l, r_ = beleg_lr; sicher = {0: True, 1: True}; self.gegen_nat = 0
                 else: l, r_ = spur; widerspruch = True
             elif spur is not None: l, r_ = spur
             elif b != 0: l, r_ = (0, 1) if b > 0 else (1, 0)
