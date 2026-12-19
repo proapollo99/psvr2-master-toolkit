@@ -182,7 +182,7 @@ def main(argv=None):
     import controller_abgleich
     geom.T, korr = controller_abgleich.anwenden(geom.T)
     if korr: print(f"Kamerakorrektur aus {korr.get('quelle')} aktiv (kamera_korrektur.json; Datei loeschen = aus)", flush=True)
-    tr = Tracker(); kal = [steuerung.ControllerKalib(), steuerung.ControllerKalib()]; geste = steuerung.Gesten()
+    tr = Tracker(); kal = [steuerung.ControllerKalib(), steuerung.ControllerKalib()]; geste = steuerung.Gesten(); griff = [steuerung.Griff(0), steuerung.Griff(1)]
     form = [handposen.Formwahl("left"), handposen.Formwahl("right")]
     mkal = armband.MarkerKalib(); mletzt = [None, None]; mstat = {"gesehen": 0, "gelernt": 0, "getragen": 0}   # Armband-Marker
     sink = [None, None]                                                   # letzte frische Hand je Seite (Kopfraum) fuer absinken()   # Handform-Variante des Rendermodells je Seite
@@ -197,6 +197,7 @@ def main(argv=None):
         import aufzeichnung
         auf = aufzeichnung.Aufzeichnung(AUFNAHMEN, time.strftime("%Y-%m-%d_%H%M%S"), oeffne_spiegel=lambda: openvr.VRCompositor().showMirrorWindow())
     t_bild = t_status = time.perf_counter(); n_status = 0; neustarts = 0; strom_fehler = 0; tc = t0
+    getragen = False; t_tragen = t_hand = -1e9                                     # nur dann Kamerabild aufzeichnen
     warte = STILLSTAND_S; abgesetzt = False; t_standby_anf = 0.0
     try:
         while not a.dauer or time.perf_counter() - t0 < a.dauer:
@@ -251,7 +252,12 @@ def main(argv=None):
                 mk_f = [pool.submit(armband.erkenne, g[:, e * E:(e + 1) * E]) for e in (0, 1)]   # Armband-Marker parallel zur Handerkennung
                 found = list(pool.map(lambda e: augen[e].run(g[:, e * E:(e + 1) * E], n * 17), (0, 1)))
                 mk_px = [f.result() for f in mk_f]
-                if auf is not None:
+                if any(found): t_hand = tc
+                if tc - t_tragen > 1.0:                                 # Datenschutz: abgesetztes Headset filmt den Raum nicht (2026-12-14: 40 min)
+                    t_tragen = tc
+                    try: getragen = vs.getTrackedDeviceActivityLevel(hmd) == openvr.k_EDeviceActivityLevel_UserInteraction
+                    except Exception: getragen = False
+                if auf is not None and (getragen or tc - t_hand < 10.0):
                     try: auf.kamera(g, E, found, tc - t0, f"t={tc - t0:7.2f}s  L={tr.ausgabe[0] is not None} R={tr.ausgabe[1] is not None}  Modus {einst['modus']}")
                     except Exception as ex: print("Aufzeichnung aus:", type(ex).__name__, ex, flush=True); auf.zu(); auf = None
                 kp = kopfpose(vs, hdr)
@@ -276,6 +282,7 @@ def main(argv=None):
                             kal[s] = steuerung.ControllerKalib(); print(f"Controller {'links' if s == 0 else 'rechts'}: Geraet {neu[s]}", flush=True)
                     ctrl_idx = neu
                 cp = controller_posen(vs, ctrl_idx, time.perf_counter() - tc)
+                frisch_k = list(frisch)                              # von der Kamera gesehen (ohne Armband)
                 if kp is not None: out, frisch = armband_lage(out, frisch, mk_px, Rk, tk, mkal, mletzt, mstat)
                 if kp is not None: out = absinken(out, frisch, Rk, tk, tc, sink)
                 teile = []; gekoppelt = False
@@ -287,9 +294,12 @@ def main(argv=None):
                         war = kal[s].bereit
                         if cp[s][2]: kal[s].lerne(cp[s][0], cp[s][1], out[s], now=tc, auto=einst["modus"] == "haende")
                         if kal[s].bereit and not war: print(f"Kopplung {s} aktiv (Versatz {np.linalg.norm(kal[s].pm) * 100:.1f} cm)", flush=True)
+                    g_an = griff[s].update(None if cp[s] is None else cp[s][1], frisch_k[s], tc)
                     if cp[s] is not None and kal[s].bereit:
                         hf = (ctrl_idx[s] + 1) | (1 << 8) | var             # Treiber setzt Pose = Controller * Versatz (geringe Latenz)
                         teile.append(blob(out[s], hf, (kal[s].pm, kal[s].qm))); gekoppelt = True
+                    elif g_an:                                          # Controller in der Hand, Kamera sieht die Hand nicht: Griffhaltung
+                        teile.append(blob(griff[s].o, (ctrl_idx[s] + 1) | (1 << 8) | (handposen.GREIFEN << 16), (griff[s].pm, griff[s].qm))); gekoppelt = True
                     else: teile.append(blob(out[s], var))
                 fl = flags_von(einst) | (1 if gekoppelt else 0)
                 mitschnitt.append((tc, found, [None if o is None else (o["pos"].copy(), o["quat"].copy()) for o in out],

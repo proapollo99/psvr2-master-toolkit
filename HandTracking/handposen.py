@@ -56,6 +56,7 @@ VARIANTEN += [("pinch", lambda s: pinch_pose(s, abstand=0.006)),
               ("pinch_zu", lambda s: pinch_pose(s, [(0.3, 0.2, 0.2), (0.5, 0.6, 0.3)] + [FINGER_STUFE[2]] * 3, abstand=0.006))]
 assert len(VARIANTEN) <= 64                                       # Treiber: kVarianten
 VORSCHAU = ["offen", "faust", "zeigen", "greifen", "k0222", "k1000", "k1110", "pinch", "pinch_zu"]
+GREIFEN = [n for n, _ in VARIANTEN].index("greifen")
 PINCH = [n for n, _ in VARIANTEN].index("pinch"); PINCH_ZU = PINCH + 1
 # Darstellung im Rendermodell, wo sie von der Merkmals-Pose abweicht: die Referenzhand ist in Ruhe leicht gekruemmt (kleiner Finger ~40 Grad),
 # "offen" wirkte live dadurch mit verbogenem kleinen Finger -> Finger fuer das Modell gestreckt (Merkmale/Wahl unveraendert).

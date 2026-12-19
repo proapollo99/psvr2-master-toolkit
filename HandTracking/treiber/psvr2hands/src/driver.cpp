@@ -23,12 +23,12 @@ Quat qmul(const Quat &a, const Quat &b) {
   return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
           a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
 }
-// Index-Konvention (Live-Test Hand Lab 2026-12-14: "Arme kommen von der falschen Seite, wie ueber Kreuz"): Spiele fuer Index-Controller
-// erwarten, dass /pose/raw der Controller-Ursprung ist und das Handgelenk (Knochen 1) relativ dazu wie beim Index liegt. Wert aus
-// SteamVR drivers/indexcontroller/resources/anims/vr_glove_right_poses.glb (REF:wrist_r, konstant in allen Posen), links gespiegelt.
-// Gemeldete Pose = Handgelenk * W^-1 (ueber qDriverFromHead), Knochen 1 = W, Aux-Knochen (Kinder der Wurzel) = W * aux.
-constexpr double IDX_T[2][3] = {{0.0427, 0.0374, -0.1630}, {-0.0427, 0.0374, -0.1630}};
-constexpr double IDX_Q[2][4] = {{0.3819, -0.0754, 0.0841, 0.9173}, {0.3819, 0.0754, -0.0841, 0.9173}};   // x,y,z,w
+// Skelett-Konvention (Valve Driver_API_Documentation.md, "Bone Structure"): Wurzelknochen = Identitaet auf /pose/raw, das Handgelenk
+// (Knochen 1) traegt den Versatz. Unser Retargeter liefert dagegen eine um 180 Grad um Y gedrehte Wurzel; Spiele, die die Wurzel
+// ignorieren (Hand Lab), zeigten die Hand rueckwaerts ("Arme ueber Kreuz"). Werte W aus Valves handskeletonsimulation/hand_simulation.cpp.
+// Gemeldete Pose = Hand * Y180 * W^-1 (ueber qDriverFromHead), Knochen 0 = Identitaet, Knochen 1 = W, Aux = letztes Fingerglied.
+constexpr double IDX_T[2][3] = {{-0.034038, 0.036503, 0.164722}, {0.034038, 0.036503, 0.164722}};
+constexpr double IDX_Q[2][4] = {{-0.078608, -0.920279, 0.379296, -0.055147}, {-0.078608, 0.920279, -0.379296, -0.055147}};   // x,y,z,w
 Vec3 qrot(const Quat &q, const Vec3 &v);
 Vec3 qrot(const Quat &q, const Vec3 &v) {
   // v' = q * v * q^-1
@@ -203,6 +203,7 @@ class HandDevice : public ITrackedDeviceServerDriver {
     p.qWorldFromDriverRotation = {1, 0, 0, 0}; p.qDriverFromHeadRotation = {1, 0, 0, 0};
     {
       Quat w{IDX_Q[m_side][0], IDX_Q[m_side][1], IDX_Q[m_side][2], IDX_Q[m_side][3]}; normalize(w); Quat wi{-w.x, -w.y, -w.z, w.w};
+      wi = qmul({0, 1, 0, 0}, wi);                                        // Y180 * W^-1
       Vec3 tt = qrot(wi, {IDX_T[m_side][0], IDX_T[m_side][1], IDX_T[m_side][2]});
       p.qDriverFromHeadRotation = {wi.w, wi.x, wi.y, wi.z};
       p.vecDriverFromHeadTranslation[0] = -tt.x; p.vecDriverFromHeadTranslation[1] = -tt.y; p.vecDriverFromHeadTranslation[2] = -tt.z;
@@ -352,12 +353,19 @@ class HandDevice : public ITrackedDeviceServerDriver {
     {   // Index-Konvention: Handgelenk relativ zur Controller-Wurzel, Aux-Knochen (Index 26-30, Kinder der Wurzel) mitnehmen
       Quat w{IDX_Q[m_side][0], IDX_Q[m_side][1], IDX_Q[m_side][2], IDX_Q[m_side][3]}; normalize(w);
       Vec3 tw{IDX_T[m_side][0], IDX_T[m_side][1], IDX_T[m_side][2]};
-      for (int i : {1, 26, 27, 28, 29, 30}) {
-        Vec3 bp{bones[i].position.v[0], bones[i].position.v[1], bones[i].position.v[2]};
-        Quat bq{bones[i].orientation.x, bones[i].orientation.y, bones[i].orientation.z, bones[i].orientation.w};
-        Vec3 np = qrot(w, bp); Quat nq = qmul(w, bq); normalize(nq);
-        bones[i].position = {float(tw.x + np.x), float(tw.y + np.y), float(tw.z + np.z), 1.0f};
-        bones[i].orientation = {float(nq.w), float(nq.x), float(nq.y), float(nq.z)};
+      bones[0].position = {0.f, 0.f, 0.f, 1.f}; bones[0].orientation = {1.f, 0.f, 0.f, 0.f};
+      auto mal = [&](Vec3 pp, Quat pq, int i, Vec3 &op, Quat &oq) {         // Eltern (pp,pq) * lokaler Knochen i
+        Vec3 r = qrot(pq, {bones[i].position.v[0], bones[i].position.v[1], bones[i].position.v[2]}); op = {pp.x + r.x, pp.y + r.y, pp.z + r.z};
+        oq = qmul(pq, {bones[i].orientation.x, bones[i].orientation.y, bones[i].orientation.z, bones[i].orientation.w}); normalize(oq);
+      };
+      auto setze = [&](int i, Vec3 p, Quat q) {
+        bones[i].position = {float(p.x), float(p.y), float(p.z), 1.0f}; bones[i].orientation = {float(q.w), float(q.x), float(q.y), float(q.z)};
+      };
+      Vec3 wp; Quat wq; mal(tw, w, 1, wp, wq); setze(1, wp, wq);
+      constexpr int ERSTER[5] = {2, 6, 11, 16, 21}, LETZTER[5] = {4, 9, 14, 19, 24};
+      for (int f = 0; f < 5; ++f) {                                         // Aux 26-30: bisher starr in Ruhelage, jetzt wie das letzte Glied
+        Vec3 p = wp; Quat q = wq; for (int i = ERSTER[f]; i <= LETZTER[f]; ++i) { Vec3 np; Quat nq; mal(p, q, i, np, nq); p = np; q = nq; }
+        setze(26 + f, p, q);
       }
     }
     // Live-Test Hand Lab (2026-12-14): Finger "zittern und ruckeln" - Skelett kam nur mit Kamerarate (30/60 Hz) in Stufen.

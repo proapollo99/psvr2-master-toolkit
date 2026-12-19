@@ -59,10 +59,12 @@ class FakeCam:
 class FakeAuge:
     """Liefert verrauschte Projektionen der synthetischen Haende (Szene: ruhig, dann Pinch, dann linke Geste)."""
     rng = np.random.default_rng(3); t0 = None; modus = "ruhig"
-    def __init__(self, E, h): pass
+    def __init__(self, E, h): self.e = FakeAuge.nr % 2; FakeAuge.nr += 1     # festes Auge (umschalten war bei parallelen Threads vertauscht)
+    nr = 0
     def run(self, img, ts):
-        e = 0 if FakeAuge.links else 1; FakeAuge.links = not FakeAuge.links
+        e = self.e
         out = []
+        if FakeAuge.leer: return out
         for s, lab in ((0, "Left"), (1, "Right")):
             name, Rw, pw, W = A.hand_wahr(s, SZENE["t"]())
             if FakeAuge.modus == "geste" and s == 0:                      # links: Daumenspitze an kleinen Finger
@@ -72,7 +74,7 @@ class FakeAuge:
             out.append((lab, A.projiziere(e, Ph) + FakeAuge.rng.normal(0, 0.5, (21, 2))))
         if FakeAuge.ausfall and FakeAuge.rng.random() < 0.5: raise RuntimeError("MediaPipe-Ausfall (Test)")
         return out
-FakeAuge.links = True; FakeAuge.ausfall = False
+FakeAuge.ausfall = False; FakeAuge.leer = False
 
 TEST_FEED = f"Local\\PSVR2HandTrackingFeedTest{os.getpid()}"   # nie den Live-Feed des Treibers beschreiben (Schlusstest: 'dunkel'-Testhaende in SteamVR)
 
@@ -127,6 +129,18 @@ if __name__ == "__main__":
     print("OK Controller-Modus: Index, Versatz gelernt (Fehler mm):", [round(float(np.linalg.norm(h["pos"] - [0, 0.03, 0.06])) * 1000, 1) for h in f["hands"]])
     f, _ = lauf(3, "controller", ctrl=False)
     assert all(h["hflags"] & 0xFFFF == 0 and h["valid"] == 1 for h in f["hands"]); print("OK Controller-Modus ohne Controller: Rueckfall auf Kamerapose")
+    import glob, handposen, steuerung as st_                                       # Controller bewegt, Kamera sieht keine Hand: Griffhand am Controller
+    t_g = time.perf_counter(); SZENE["t"] = lambda: 20.6 + 0.35 * (time.perf_counter() - t_g); FakeAuge.leer = True
+    f, _ = lauf(4, "haende", ab=None, extra=("--aufzeichnen",))
+    for k, h in enumerate(f["hands"]):
+        assert h["valid"] == 1 and h["hflags"] == ((3 + k + 1) | 0x100 | (handposen.GREIFEN << 16)) and h["pinch"] == h["grip"] == 0, hex(h["hflags"])
+        assert np.allclose(h["pos"], st_.griff_versatz(k)[0], atol=1e-5), h["pos"]
+    n_auf = len(glob.glob(os.path.join(lauf.ordner, "*_kamera*.mp4"))); assert n_auf, "getragen: Kamerabild wird aufgezeichnet"
+    alt_l = FakeVR.getTrackedDeviceActivityLevel; FakeVR.getTrackedDeviceActivityLevel = lambda self, i: 0      # liegt da (Idle), Kamera laeuft weiter
+    SZENE["t"] = lambda: 3.0; f, _ = lauf(4, "haende", extra=("--aufzeichnen",)); FakeVR.getTrackedDeviceActivityLevel = alt_l; FakeAuge.leer = False
+    assert not any(h["valid"] for h in f["hands"]), "liegender Controller ohne Hand darf keine Hand zeigen"
+    assert not glob.glob(os.path.join(lauf.ordner, "*_kamera*.mp4")), "abgesetztes Headset darf den Raum nicht filmen"
+    print("OK Griffhand am bewegten Controller; abgesetztes Headset zeichnet kein Kamerabild auf")
     f, _ = lauf(4, "haende", ausfall=True)
     assert f is not None; print("OK Dienst ueberlebt Detektor-Ausnahmen (Feed laeuft weiter, seq", f["seq"], ")")
     f, e = lauf(5, "haende", geste=True)

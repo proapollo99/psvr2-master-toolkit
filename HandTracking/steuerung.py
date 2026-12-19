@@ -113,6 +113,40 @@ class ControllerKalib:
         self.pm = self.pm + a * (pm - self.pm); q = self.qm + a * (qm - self.qm)
         self.qm = q / np.linalg.norm(q); self.n += 1
 
+# Gehaltener Controller ohne Kamerahand (2026-12-19): in allen Mitschnitten hat ControllerKalib nie gekoppelt, weil die Kamera eine Hand im
+# Controller-Ring nicht erkennt -> beim Greifen des Controllers verschwand die Hand. Die Griffpose steht aber in Sonys Rendermodell
+# (playstation_vr2_sense_*.json, "openxr_grip"). OpenXR: -Z = kleiner Finger -> Zeigefinger, X = Handflaechennormale (links aus der
+# Handflaeche heraus, rechts hinein), Ursprung = Handflaechenmitte. Gegenprobe Mitschnitt 2026-12-14_023644: siehe test_griff.
+GRIFF_T, GRIFF_RX, GRIFF_VOR = (0.007, -0.00182941, 0.1019482), 20.6, 0.01   # links (rechts: x gespiegelt); m, Grad, m Griffachse vor Handflaeche
+def griff_versatz(s):
+    """s 0 links / 1 rechts -> (pm, qm): Handgelenk im Controllerraum bei normal gehaltenem Sense-Controller."""
+    from handposen import ref
+    P = ref(("left", "right")[s]).Pr; u = lambda v: v / np.linalg.norm(v)
+    f = u(P[12] - P[1]); a = P[7] - P[22]; a = u(a - f * (a @ f)); n = np.cross(f, a) * (-1 if s == 1 else 1)   # Finger, quer, Handflaechenrichtung
+    G = np.stack([[1.0 if s == 0 else -1.0, 0, 0], [0, -1.0, 0], [0, 0, -1.0]], 1); w = np.radians(GRIFF_RX)
+    Rx = np.array([[1, 0, 0], [0, np.cos(w), -np.sin(w)], [0, np.sin(w), np.cos(w)]])
+    R = Rx @ G @ np.stack([n, f, a], 1).T; t = np.array(GRIFF_T) * [1 if s == 0 else -1, 1, 1]
+    return t - R @ (P[[1, 7, 12, 17, 22]].mean(0) + n * GRIFF_VOR - P[1]), m2q(R)
+
+class Griff:
+    """Controller wird bewegt und die Kamera sieht die Hand nicht -> Hand in Griffhaltung am Controller zeigen.
+    An: > START_M Weg innerhalb 1 s; aus: RUHE_S lang weniger als RUHE_M bewegt (abgelegt)."""
+    START_M, RUHE_M, RUHE_S, KAMERA_S = 0.05, 0.01, 3.0, 0.15
+    def __init__(self, s):
+        from handposen import beuge, ref
+        seite = ("left", "right")[s]; self.pm, self.qm = griff_versatz(s)
+        self.o = dict(ref(seite).run(beuge(seite, [(0.3, 0.4, 0.3), (0.7, 0.8, 0.5)] + [(1.1, 1.2, 0.7)] * 3)), pinch=0.0, grip=0.0)
+        self.an, self.weg, self.ruhe, self.t_kamera = False, [], None, -1e9
+    def update(self, pc, kamera, now):
+        """pc = Controllerposition oder None, kamera = Hand frisch gesehen. -> True: Griffhand zeigen."""
+        if kamera: self.t_kamera = now
+        if pc is None or not np.isfinite(pc).all(): self.an, self.weg, self.ruhe = False, [], None; return False
+        pc = np.asarray(pc, float); self.weg = [w for w in self.weg if now - w[0] <= 1.0] + [(now, pc)]
+        if self.ruhe is None or np.linalg.norm(pc - self.ruhe[1]) > self.RUHE_M: self.ruhe = (now, pc)
+        if not self.an: self.an = max(np.linalg.norm(pc - w[1]) for w in self.weg) > self.START_M
+        elif now - self.ruhe[0] > self.RUHE_S: self.an = False; self.weg = []
+        return self.an and now - self.t_kamera > self.KAMERA_S
+
 def verknuepfe(Rc, pc, kal, o):
     """Controller-Modus: Handpose = Controllerpose * gelernter Versatz; Finger aus der Kamera (o) oder zuletzt bekannt.
     Gleiche Rechnung wie im Treiber (pos = pc + Rc*pm, q = qc*qm). Ohne fertige Kalibrierung: reine Kamerapose."""
@@ -127,10 +161,15 @@ def verknuepfe(Rc, pc, kal, o):
 class Gesten:
     """Umschaltgeste: linker Daumen an kleinen Finger, 1,5 s halten. Danach erst wieder nach Loslassen + 3 s Pause."""
     HALTEN, PAUSE, NAH, FERN = 1.5, 3.0, 0.025, 0.045
-    def __init__(self): self.seit, self.gesperrt, self.letzt = None, False, -1e9
+    LUECKE = 0.2       # s: so lange darf die Hand fehlen, ohne dass die Geste von vorn beginnt (einzelne verlorene Kamerabilder)
+    def __init__(self): self.seit, self.gesperrt, self.letzt, self.gesehen = None, False, -1e9, -1e9
     def update(self, o, t):
         """o = Ausgabe der linken Hand (mit 'lm', Ruheraum-Landmarks) oder None. -> True genau einmal beim Ausloesen."""
-        if o is None or "lm" not in o: self.seit = None; return False
+        if o is None or "lm" not in o:
+            if t - self.gesehen > self.LUECKE: self.seit = None
+            return False
+        if t - self.gesehen > self.LUECKE: self.seit = None
+        self.gesehen = t
         L = np.asarray(o["lm"]); d = np.linalg.norm(L[4] - L[20]); di = np.linalg.norm(L[4] - L[8])
         if d > self.FERN: self.gesperrt = False
         if d < self.NAH and di > self.FERN and not self.gesperrt and t - self.letzt > self.PAUSE:

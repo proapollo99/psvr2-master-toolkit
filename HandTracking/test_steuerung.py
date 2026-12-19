@@ -16,7 +16,9 @@ def test_geste():
     assert not any(g2.update(hand(0.01, 0.01), t + k * 0.03) for k in range(100))
     g3 = steuerung.Gesten()                                                         # kurz (1 s) loest nicht aus, Aussetzer setzt zurueck
     assert not any(g3.update(hand(0.01), k * 0.03) for k in range(33)); assert not g3.update(None, 1.0)
-    assert not any(g3.update(hand(0.01), 1.03 + k * 0.03) for k in range(40))
+    assert not any(g3.update(hand(0.01), 1.3 + k * 0.03) for k in range(40))         # 0,34 s Luecke: von vorn
+    g4 = steuerung.Gesten()                                                         # einzelne verlorene Bilder (jedes 10.) stoeren nicht
+    assert sum(g4.update(None if k % 10 == 5 else hand(0.01), k * 0.03) for k in range(80)) == 1
 
 def test_kalib():
     rng = np.random.default_rng(0); k = steuerung.ControllerKalib()
@@ -37,6 +39,19 @@ def test_kalib():
     assert np.linalg.norm(k.pm - pm2) < 0.003, k.pm
     k2 = steuerung.ControllerKalib(); assert steuerung.verknuepfe(np.eye(3), np.zeros(3), k2, None) is None
     k2.lerne(np.eye(3), np.zeros(3), {"pos": np.array([np.nan, 0, 0]), "quat": np.array([0, 0, 0, 1.0])}); assert k2.n == 0
+
+def test_griff():
+    """Griffversatz gegen Kameramessung (Mitschnitt 2026-12-14_023644, links, 67 Bilder, Streuung 3,4 cm / 23 Grad) + An/Aus-Verhalten."""
+    pm, qm = steuerung.griff_versatz(0); q = np.array([-0.57, -0.04, 0.02, 0.82]); q /= np.linalg.norm(q)
+    assert np.linalg.norm(pm - [0.005, 0.075, 0.116]) < 0.03, pm
+    assert np.degrees(2 * np.arccos(min(1, abs(qm @ q)))) < 20, qm
+    pr, qr = steuerung.griff_versatz(1); assert np.allclose(pr, pm * [-1, 1, 1], atol=2e-3) and abs(np.linalg.det(q2m(qr)) - 1) < 1e-6   # rechts = gespiegelt
+    g = steuerung.Griff(0); dt = 1 / 60
+    assert not any(g.update(np.array([0, 1, 0.001 * (i % 2)]), False, i * dt) for i in range(300))                       # liegt: keine Hand
+    an = [g.update(np.array([0.3 * i * dt, 1, 0]), False, 5 + i * dt) for i in range(60)]; assert an[-1] and not an[0]      # bewegt: Griffhand
+    assert not g.update(np.array([0.3, 1, 0]), True, 6.0)                                                                # Kamera sieht die Hand: Kamera gilt
+    ab = [g.update(np.array([0.3, 1, 0]), False, 6.0 + i * dt) for i in range(1, 240)]; assert ab[60] and not ab[-1]        # abgelegt: nach 3 s weg
+    assert not g.update(None, False, 11.0) and not g.update(np.array([np.nan, 0, 0]), False, 11.1)
 
 def test_einstellungen():
     d = tempfile.mkdtemp(); p = os.path.join(d, "e.json")
@@ -86,4 +101,4 @@ def test_kopplung_robust():
     assert k.bereit
 
 if __name__ == "__main__":
-    for f in (test_geste, test_kalib, test_einstellungen, test_kopplung_robust): f(); print("OK", f.__name__)
+    for f in (test_geste, test_kalib, test_griff, test_einstellungen, test_kopplung_robust): f(); print("OK", f.__name__)

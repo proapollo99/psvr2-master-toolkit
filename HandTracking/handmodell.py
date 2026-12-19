@@ -181,15 +181,15 @@ def schreibe_obj(name, V, N, F, U, kern, huelle):
         f.write(f"usemtl {name}\n"); f.writelines(f"f {a+1}/{T[a]}/{a+1} {b+1}/{T[b]}/{b+1} {c+1}/{T[c]}/{c+1}\n" for a, b, c in F)
     return d, len(V), len(F)
 
-# Index-Konvention (wie driver.cpp IDX_T/IDX_Q): der Treiber meldet jetzt die Controller-Wurzel statt des Handgelenks.
-# Das Modell (im Handgelenksrahmen gebaut) wird deshalb mit W in den Wurzelrahmen gelegt: v' = W v.
-IDX_T = {"left": (0.0427, 0.0374, -0.1630), "right": (-0.0427, 0.0374, -0.1630)}
-IDX_Q = {"left": (0.3819, -0.0754, 0.0841, 0.9173), "right": (0.3819, 0.0754, -0.0841, 0.9173)}
+# Wurzelrahmen wie driver.cpp IDX_T/IDX_Q: gemeldete Pose = Hand * Y180 * W^-1, also v' = W * Y180 * v (Y180: x,z -> -x,-z).
+IDX_T = {"left": (-0.034038, 0.036503, 0.164722), "right": (0.034038, 0.036503, 0.164722)}
+IDX_Q = {"left": (-0.078608, -0.920279, 0.379296, -0.055147), "right": (-0.078608, 0.920279, -0.379296, -0.055147)}
 def index_raum(V, N, name):
     seite = "left" if "left" in name else "right" if "right" in name else None
     if seite is None or os.environ.get("INDEXRAUM", "1") == "0": return V, N
     x, y, z, w = np.array(IDX_Q[seite]) / np.linalg.norm(IDX_Q[seite])
     R = np.array([[1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)], [2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)], [2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)]])
+    R = R @ np.diag([-1.0, 1.0, -1.0])
     return np.asarray(V) @ R.T + np.array(IDX_T[seite]), np.asarray(N) @ R.T
 
 def schreibe_obj_cc0(name, V, N, F, UVc, textur, kern, umriss):
