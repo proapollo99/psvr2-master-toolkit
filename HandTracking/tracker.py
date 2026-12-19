@@ -64,30 +64,56 @@ class Adaptiv:
     - Rauschschaetzung aus der 2. Differenz der Messungen (gleichmaessige Bewegung faellt heraus),
     - Totzone der Geschwindigkeit in Hoehe des Rauschens (Rauschen oeffnet den Filter nicht),
     - Huber-Begrenzung der Abweichung (Einzelausreisser ziehen nicht),
-    - staerkerer Glaettung bei hoeherem Rauschen (schraeger Blickwinkel, Bildrand)."""
+    - staerkerer Glaettung bei hoeherem Rauschen (schraeger Blickwinkel, Bildrand),
+    - folge=(Schwelle, Anteil): zwei grosse Abweichungen nacheinander in dieselbe Richtung sind echte Bewegung -> sofort nachziehen
+      (Live-Test 2026-12-19: nach dem Anheben kroch die Hand ueber 6-8 Bilder aus 20-50 cm heran, weil die Begrenzung sie bremste)."""
     TOTZONE = 2.0      # Geschwindigkeits-Totzone in Rausch-Sigma
-    def __init__(self, mc, beta, dc, sig_ref): self.mc, self.beta, self.dc, self.ref = mc, beta, dc, sig_ref; self.reset()
-    def reset(self): self.v, self.d1, self.n2 = np.zeros(3), None, self.ref ** 2
+    def __init__(self, mc, beta, dc, sig_ref, folge=None, dim=3): self.mc, self.beta, self.dc, self.ref, self.folge, self.dim = mc, beta, dc, sig_ref, folge, dim; self.reset()
+    def reset(self): self.v, self.d1, self.n2, self.e1 = np.zeros(self.dim), None, self.ref ** 2, None
     def schritt(self, e, d1, dt):
         """e = Messung - gefiltert, d1 = Messung - vorige Messung. -> (begrenzte Abweichung, Anteil a)"""
         sig = float(np.sqrt(self.n2))
         lim = 3.0 * sig + 2.0 * float(np.linalg.norm(self.v)) * dt
-        ne = float(np.linalg.norm(e))
-        if ne > lim > 0: e = e * (lim / ne)
+        ne = float(np.linalg.norm(e)); folgt = False
+        if self.folge is not None:
+            schw = max(self.folge[0], 2.5 * sig) if self.folge[0] < 1 else self.folge[0]; e1 = self.e1
+            folgt = ne > schw and e1 is not None and float(np.linalg.norm(e1)) > 0.6 * schw and float(e @ e1) > 0.7 * ne * float(np.linalg.norm(e1))
+            self.e1 = e.copy()
+        if ne > lim > 0 and not folgt: e = e * (lim / ne)
         if self.d1 is not None: self.n2 += Euro.a(0.3, dt) * (min(float((d1 - self.d1) @ (d1 - self.d1)) / 6.0, 25 * self.ref ** 2) - self.n2)
         self.d1 = d1
         ad = Euro.a(self.dc, dt); self.v = self.v + ad * (e / dt - self.v)
         v_eff = max(0.0, float(np.linalg.norm(self.v)) - self.TOTZONE * sig / dt * np.sqrt(ad / (2 - ad)))
         mc = self.mc * float(np.clip((self.ref / max(sig, 1e-9)) ** 2, 0.1, 1.0))
-        return e, Euro.a(mc + self.beta * v_eff, dt)
+        a = Euro.a(mc + self.beta * v_eff, dt)
+        if folgt: a = max(a, self.folge[1]); self.e1 = e * (1 - a)
+        return e, a
+
+class FingerFilter:
+    """Punkte relativ zur Hand: Handflaeche ruhig (Euro), jeder Finger fuer sich rauschbewusst (Adaptiv ueber seine Gelenke).
+    Grund (Live-Test 2026-12-19): Zeigefinger und Daumen zuckten ohne Bewegung; ein gemeinsamer schneller Filter liess Rauschen durch."""
+    FINGER = [[2, 3, 4], [6, 7, 8], [10, 11, 12], [14, 15, 16], [18, 19, 20]]
+    def __init__(self, *p): self.p = p; self.x, self.t = None, 0.0; self.flaeche = Euro(0.3, 1.0); self.f = [Adaptiv(*p, dim=9) for _ in self.FINGER]
+    def __call__(self, x, t):
+        x = np.asarray(x, float)
+        if self.x is None or t - self.t > HALTEN:
+            self.x, self.t, self.roh = x.copy(), t, x.copy(); self.flaeche.x = None
+            for a in self.f: a.reset()
+            self.flaeche(x, t); return self.x
+        dt = max(t - self.t, 1e-3); self.t = t; y = self.flaeche(x, t).copy()
+        for a, idx in zip(self.f, self.FINGER):
+            e, g = a.schritt((x[idx] - self.x[idx]).ravel(), (x[idx] - self.roh[idx]).ravel(), dt)
+            y[idx] = self.x[idx] + g * e.reshape(3, 3)
+        self.x, self.roh = y, x.copy(); return self.x
 
 class HandFilter:
     """Zweistufig: Handgelenk-Pose (Position + Drehung) adaptiv geglaettet, Finger relativ zur Hand maessig.
     So verzoegert Armbewegung die Finger nicht und Fingerrauschen wackelt nicht die ganze Hand."""
     # 2026-12-13 nach Live-Test ("zucken und zittern"): ruhiger eingestellt, Mitschnitt: Ruck Lage -19 %, Drehung -22 %
     # 2026-12-14 Hand Lab ("zittert die ganze Zeit"): Mitschnitt 022021 Drehruck P90 1,97 -> 1,49 Grad, Fingerruck P90 6,1 -> 4,1 mm
-    def __init__(self, rt, pos=(0.08, 3.0, 1.0, 0.004), rot=(0.06, 0.1, 0.7, 0.08), fin=(0.5, 1.0)):
-        self.rt = rt; self.ap, self.ar, self.ff = Adaptiv(*pos), Adaptiv(*rot), Euro(*fin); self.q, self.t = None, 0.0; self.kipp = 0; self.lage_neu = False; self.unbestaetigt = False; self.fenster = deque(maxlen=5)
+    # 2026-12-19 Live-Test 5 (8 Mitschnitte): Lagefehler bei Bewegung 3,1 -> 2,2 cm, Fingerzucken P50 1,5 -> 0,6, P90 5,4 -> 4,1 Grad, Wiedereintritt P75 0,45 -> 0,14 s
+    def __init__(self, rt, pos=(0.3, 6.0, 1.5, 0.004, (0.10, 0.85)), rot=(0.06, 0.1, 0.7, 0.08), fin=(0.3, 2.5, 2.0, 0.012, (0.05, 0.7))):
+        self.rt = rt; self.ap, self.ar, self.ff = Adaptiv(*pos), Adaptiv(*rot), FingerFilter(*fin); self.q, self.t = None, 0.0; self.kipp = 0; self.lage_neu = False; self.unbestaetigt = False; self.fenster = deque(maxlen=5)
     def reset(self): self.q = None                     # Fingerfilter bleibt: Fingerlage springt beim Neustart der Pose nicht
     def reset_lage(self): self.lage_neu = True         # gleiche Hand, nur Lage neu verankern: Drehung bleibt gefiltert (kein Kippen)
     def __call__(self, P, now, maske=None):
@@ -239,6 +265,11 @@ class Tracker:
         o["pinch"] = max(o["pinch"], 0.9) if self.klick[side] else min(o["pinch"], 0.8)
         self.glatt[side] = g; self.ausgabe[side] = o; self.gueltig[side] = now; return True
 
+    def umsetzen(self, s, P):
+        """Seitentausch bestaetigt: Spur sofort an die richtige Hand setzen. Der Filter-Neustart braucht ein zweites Bild; blieb die Spur
+        so lange am alten Ort, waehlte das naechste Bild wieder die falsche Seite (Mitschnitt 2026-12-14_024253: 14 s vertauscht)."""
+        self.glatt[s] = np.array(P); self.filt[s].reset(); self.Z["umgesetzt"] = self.Z.get("umgesetzt", 0) + 1
+
     def pinch_2d(self, s, px):
         """Live-Test 4 (2026-12-14): Pinch rechts nie erkannt - die 3D-Daumenspitze der rechten Hand liegt zu weit weg (Pinch-Abstand
         P10 3D: rechts 1,19 / links 0,49), im Bild pinchen beide Haende gleich oft (2D < 0,45: 17 % / 19 %). Daher zusaetzlich der
@@ -277,7 +308,9 @@ class Tracker:
                 if spur is not None and spur != beleg_lr and paare[beleg_lr[0]][3][0][0] < paare[beleg_lr[1]][3][0][0]:
                     self.gegen_nat = self.gegen_nat + 1 if now - self.gegen_t < GEGEN_S else 1; self.gegen_t = now
                 else: self.gegen_nat = 0
-                if spur is None or spur == beleg_lr or max(self.gegen + 1, self.gegen_nat) >= BESTAETIGEN: l, r_ = beleg_lr; sicher = {0: True, 1: True}; self.gegen_nat = 0
+                if spur is None or spur == beleg_lr or max(self.gegen + 1, self.gegen_nat) >= BESTAETIGEN:
+                    l, r_ = beleg_lr; sicher = {0: True, 1: True}; self.gegen_nat = 0
+                    if spur is not None and spur != beleg_lr: self.umsetzen(0, paare[l][0]); self.umsetzen(1, paare[r_][0])
                 else: l, r_ = spur; widerspruch = True
             elif spur is not None: l, r_ = spur
             elif b != 0: l, r_ = (0, 1) if b > 0 else (1, 0)
@@ -290,7 +323,9 @@ class Tracker:
                 if naechste is not None and d(k, naechste) > sprung_grenze(now - self.gueltig[naechste]): naechste = None     # Spur zu weit weg: zaehlt nicht
                 if abs(bl) >= BELEG_SICHER and sb:
                     s_b = 1 if bl > 0 else 0
-                    if naechste is None or naechste == s_b or self.gegen + 1 >= BESTAETIGEN: seiten[k] = s_b; sicher[k] = True
+                    if naechste is None or naechste == s_b or self.gegen + 1 >= BESTAETIGEN:
+                        seiten[k] = s_b; sicher[k] = True
+                        if naechste is not None and naechste != s_b: self.umsetzen(s_b, P)
                     else: seiten[k] = naechste; widerspruch = True
                 elif naechste is not None: seiten[k] = naechste
                 elif fresh and abs(bl) < BELEG_SICHER: seiten[k] = min(fresh, key=lambda s: d(k, s))

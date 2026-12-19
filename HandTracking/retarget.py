@@ -1,6 +1,6 @@
 """MediaPipe-Handpunkte (21, Kopfraum, Meter, OpenVR: y oben, -z vorn) -> Handpose + 31 Knochen (Elternraum).
 Alles wird im Rahmen der Referenzhand (OpenVR-Bindpose, Wurzel Ry180) gerechnet; Rahmen aus Handgelenk/Zeige-/Mittel-/Kleinfinger-Grundgelenk."""
-import json, os
+import json, math, os
 import numpy as np
 
 HIER = os.path.dirname(os.path.abspath(__file__))
@@ -14,8 +14,14 @@ PALM_LM = [0, 5, 9, 13, 17, 1]      # MediaPipe-Punkte der Handflaeche
 PALM_B = [1, 7, 12, 17, 22, 2]     # passende Knochenursprunge der Referenzhand
 
 
+def kreuz(a, b):
+    """Kreuzprodukt zweier 3er-Vektoren (np.cross braucht dafuer ~20x so lang)."""
+    ax, ay, az = float(a[0]), float(a[1]), float(a[2]); bx, by, bz = float(b[0]), float(b[1]), float(b[2])
+    return np.array([ay*bz-az*by, az*bx-ax*bz, ax*by-ay*bx])
+
+
 def q2m(q):
-    x, y, z, w = q
+    x, y, z, w = float(q[0]), float(q[1]), float(q[2]), float(q[3])
     return np.array([[1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)],
                      [2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)],
                      [2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)]])
@@ -31,29 +37,29 @@ def m2q(m):
         s = np.sqrt(1+m[1,1]-m[0,0]-m[2,2])*2; q = [(m[0,1]+m[1,0])/s, s/4, (m[1,2]+m[2,1])/s, (m[0,2]-m[2,0])/s]
     else:
         s = np.sqrt(1+m[2,2]-m[0,0]-m[1,1])*2; q = [(m[0,2]+m[2,0])/s, (m[1,2]+m[2,1])/s, s/4, (m[1,0]-m[0,1])/s]
-    q = np.array(q); return q/np.linalg.norm(q)
+    q = np.array(q); return q/math.sqrt(float(q@q))
 
 
 def swing(u, v):
     """Kuerzeste Drehung u->v (Einheitsvektoren) als Matrix."""
     c = float(np.dot(u, v))
     if c < -0.999999:  # antiparallel: beliebige Senkrechte
-        a = np.cross(u, [1, 0, 0])
-        if np.linalg.norm(a) < 1e-6: a = np.cross(u, [0, 1, 0])
+        a = kreuz(u, [1, 0, 0])
+        if np.linalg.norm(a) < 1e-6: a = kreuz(u, [0, 1, 0])
         a /= np.linalg.norm(a); return 2*np.outer(a, a)-np.eye(3)
-    k = np.cross(u, v); K = np.array([[0,-k[2],k[1]],[k[2],0,-k[0]],[-k[1],k[0],0]])
+    k = kreuz(u, v); K = np.array([[0,-k[2],k[1]],[k[2],0,-k[0]],[-k[1],k[0],0]])
     return np.eye(3)+K+K@K/(1+c)
 
 
 def unit(v):
-    n = np.linalg.norm(v); return v/n if n > 1e-9 else None
+    n = math.sqrt(float(v@v)); return v/n if n > 1e-9 else None
 
 
 def frame(w, i, m, p):
-    a = unit(m-w); n = unit(np.cross(i-w, p-w))
+    a = unit(m-w); n = unit(kreuz(i-w, p-w))
     if a is None or n is None: return None
     n = unit(n-a*np.dot(n, a))
-    return None if n is None else np.stack([a, np.cross(n, a), n], axis=1)
+    return None if n is None else np.stack([a, kreuz(n, a), n], axis=1)
 
 
 def load_ref(side):
@@ -95,30 +101,35 @@ class Retargeter:
         n_s = self.Fr[:, 2]*(1 if side == "right" else -1); self.achse = {}
         for f, ch in enumerate(CHAINS[1:], 1):
             h = unit(self.Rr[ch[1]][:, 2])                                 # Beugeachse des Modells (Knochen laengs x, Beugen um z)
-            self.achse[f] = h if np.cross(h, self.Pr[ch[2]]-self.Pr[ch[1]])@n_s >= 0 else -h
+            self.achse[f] = h if kreuz(h, self.Pr[ch[2]]-self.Pr[ch[1]])@n_s >= 0 else -h
         # Ruhewinkel je Gelenk (Grenzen gelten als Abweichung davon - Finger sind in Ruhe leicht gespreizt/gebeugt)
         self.ruhe = {}
         for f, ch in enumerate(CHAINS[1:], 1):
             pts = [self.Pr[1]]+[self.Pr[c] for c in ch[1:]]
             for k in (1, 2, 3):
-                h = self.achse[f]; p = unit(pts[k]-pts[k-1]); p = unit(p-h*(p@h)); u = unit(pts[k+1]-pts[k]); fl = unit(np.cross(h, p))
+                h = self.achse[f]; p = unit(pts[k]-pts[k-1]); p = unit(p-h*(p@h)); u = unit(pts[k+1]-pts[k]); fl = unit(kreuz(h, p))
                 self.ruhe[f, k] = (np.degrees(np.arctan2(u@fl, u@p)), np.degrees(np.arcsin(np.clip(u@self.achse[f], -1, 1))))
 
     # Gelenkgrenzen Finger (Grad, gegenueber Ruhelage): Grundgelenk beugen/strecken und seitlich, Mittel-/Endgelenk nur beugen.
     # Verrauschte MediaPipe-Punkte (Faust: Finger verdeckt) sonst -> Glieder nach hinten oder seitlich geknickt ("bricht die Finger").
-    GRENZE = {1: (-35.0, 95.0, 25.0), 2: (-15.0, 115.0, 15.0), 3: (-15.0, 95.0, 15.0)}   # Abweichung von der Ruhelage
+    GRENZE = {1: (-35.0, 95.0, 25.0), 2: (-15.0, 115.0, 15.0), 3: (-15.0, 80.0, 15.0)}   # Abweichung von der Ruhelage
+
+    # Live-Test 2026-12-19: ein einzeln ganz eingeknickter Finger kam nur mit ~120 Grad Gesamtbeugung an (Faust ~200): MediaPipe misst
+    # einzelne stark gebeugte Finger zu flach. Beugung ueber VERST_AB Grad je Gelenk daher verstaerkt, begrenzt auf GRENZE.
+    VERST_AB, VERST = 20.0, {1: 1.15, 2: 1.4, 3: 1.4}
 
     def gelenk_grenze(self, p, uo, k, f):
         """uo (beobachtete Gliedrichtung, Ruheraum) relativ zur Richtung p des (schon begrenzten) Elternglieds auf den erlaubten Bereich
         begrenzen: Beugen um die Scharnierachse h des Fingers, seitlich = Anteil entlang h."""
-        h = self.achse[f]; p = unit(p-h*(p@h)); fl = None if p is None else unit(np.cross(h, p))   # orthonormale Basis (p, fl, h)
+        h = self.achse[f]; p = unit(p-h*(p@h)); fl = None if p is None else unit(kreuz(h, p))   # orthonormale Basis (p, fl, h)
         if fl is None: return uo
         lo, hi, seit = self.GRENZE[k]
-        phi = np.degrees(np.arctan2(uo@fl, uo@p)); psi = np.degrees(np.arcsin(np.clip(uo@h, -1, 1)))
+        phi = math.degrees(math.atan2(uo@fl, uo@p)); psi = math.degrees(math.asin(min(1.0, max(-1.0, uo@h))))
         p0, s0 = self.ruhe[f, k]
-        phi = float(np.clip(phi, p0+lo, p0+hi)); psi = float(np.clip(psi, s0-seit, s0+seit))
-        a, s = np.radians(phi), np.radians(psi)
-        return np.cos(s)*(np.cos(a)*p+np.sin(a)*fl)+np.sin(s)*h
+        if phi-p0 > self.VERST_AB: phi = p0+self.VERST_AB+(phi-p0-self.VERST_AB)*self.VERST[k]
+        phi = min(p0+hi, max(p0+lo, phi)); psi = min(s0+seit, max(s0-seit, psi))
+        a, s = math.radians(phi), math.radians(psi)
+        return math.cos(s)*(math.cos(a)*p+math.sin(a)*fl)+math.sin(s)*h
 
     def pose(self, L):
         """Nur Handgelenk-Pose (pos, R) per Kabsch ueber die Handflaechenpunkte, None bei Unsinn."""

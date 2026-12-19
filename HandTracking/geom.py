@@ -36,19 +36,41 @@ def undistort(p, xt, yt, iters=60):
     fx, fy = distort(p, x, y)
     return x, y, np.hypot(fx - xt, fy - yt)
 
-def rays(cam, px, flip_cx):
+_TAB = {}
+TAB_N = 4      # px: Rasterweite der Strahlentabelle
+
+def _tabelle(cam, flip_cx):
+    """Entzerrte Strahlen (x, y, Rest) auf einem Pixelraster; einmal je Auge berechnet. Vorher lief das Newton-Verfahren fuer jede Hand
+    in jedem Bild (mehrere ms je Aufruf) und war der groesste Teil der Rechenzeit des Dienstes (Live-Test 2026-12-19: 17 Bilder/s)."""
+    k = (cam, bool(flip_cx))
+    if k not in _TAB:
+        c = cal[str(cam)]; cx = (1016 - c["cx"]) if (flip_cx and cam == 1) else c["cx"]
+        g = np.arange(-64, 1016 + 64 + TAB_N, TAB_N, dtype=float); X, Y = np.meshgrid(g, g)
+        x, y, r = undistort(np.array(c["p"]), (X.ravel() - cx) / c["fx"], (Y.ravel() - c["cy"]) / c["fy"], 60)
+        _TAB[k] = np.stack([x, y, r], 1).reshape(len(g), len(g), 3)
+    return _TAB[k]
+
+def rays_genau(cam, px, flip_cx):
     c = cal[str(cam)]; cx = (1016 - c["cx"]) if (flip_cx and cam == 1) else c["cx"]
     xt = (px[:, 0] - cx) / c["fx"]; yt = (px[:, 1] - c["cy"]) / c["fy"]
-    x, y, res = undistort(np.array(c["p"]), xt, yt)
+    return undistort(np.array(c["p"]), xt, yt)
+
+def rays(cam, px, flip_cx):
+    px = np.asarray(px, float); tab = _tabelle(cam, flip_cx); n = len(tab)
+    u = (px + 64) / TAB_N; innen = np.isfinite(u).all(1) & (u >= 0).all(1) & (u < n - 1).all(1)
+    i = np.where(innen[:, None], u, 0).astype(int); f = np.where(innen[:, None], u - i, 0); fx, fy = f[:, :1], f[:, 1:]
+    ix, iy = i[:, 0], i[:, 1]; ecken = np.stack([tab[iy, ix], tab[iy, ix + 1], tab[iy + 1, ix], tab[iy + 1, ix + 1]])
+    w = (1 - fy) * ((1 - fx) * ecken[0] + fx * ecken[1]) + fy * ((1 - fx) * ecken[2] + fx * ecken[3])
+    schlecht = ~innen | (ecken[:, :, 2] > 1e-6).any(0)            # ausserhalb oder nicht konvergiert: genau rechnen
+    x, y, res = w[:, 0].copy(), w[:, 1].copy(), w[:, 2].copy()
+    if schlecht.any(): x[schlecht], y[schlecht], res[schlecht] = rays_genau(cam, px[schlecht], flip_cx)
     d = np.stack([x, -y, -np.ones_like(x)], 1)          # OpenVR: y nach oben, -z nach vorn
     d /= np.linalg.norm(d, axis=1, keepdims=True)
     return (T[cam][:, :3] @ d.T).T, T[cam][:, 3], res
 
 def tri(o0, d0, o1, d1):
-    out, gaps, front = [], [], []
-    for a, b in zip(d0, d1):
-        A = np.stack([a, -b], 1); s = np.linalg.lstsq(A, o1 - o0, rcond=None)[0]
-        p0 = o0 + s[0]*a; p1 = o1 + s[1]*b
-        out.append((p0 + p1)/2); gaps.append(np.linalg.norm(p0 - p1)); front.append(s[0] > 0 and s[1] > 0)
-    return np.array(out), np.array(gaps), np.array(front)
-
+    """Naechste Punkte je Strahlenpaar (Einheitsrichtungen), alle Punkte auf einmal."""
+    w = np.asarray(o1, float) - o0; c = np.einsum("ij,ij->i", d0, d1); a0 = d0 @ w; a1 = d1 @ w
+    n = np.maximum(1 - c * c, 1e-12); s0 = (a0 - c * a1) / n; s1 = (c * a0 - a1) / n
+    p0 = o0 + s0[:, None] * d0; p1 = o1 + s1[:, None] * d1
+    return (p0 + p1) / 2, np.linalg.norm(p0 - p1, axis=1), (s0 > 0) & (s1 > 0)

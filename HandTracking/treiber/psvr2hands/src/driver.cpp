@@ -236,6 +236,7 @@ class HandDevice : public ITrackedDeviceServerDriver {
         }
       }
       if (!ctrl && feed->version >= 3 && !((feed->flags & 1u) && (h.hflags & 0x100u))) m_ctrlT = -1.0;   // Dienst meldet: kein Controller-Modus
+      if (h.valid == 1 && frisch) m_gemeldetT = now;   // Dienst meldet die Hand weiter (auch nur gehalten): nicht ausblenden
       if (h.valid != 1) { m_cur.ok = false; releaseInput(); }
       else if (ctrl) { if (frisch) pushInput(h); }
       else if (hmd->bPoseIsValid && frisch && finite3(h.pos, 3) && finite3(h.quat, 4) && (std::memcmp(h.pos, m_lastPos, sizeof m_lastPos) != 0 || std::memcmp(h.quat, m_lastQuat, sizeof m_lastQuat) != 0)) {   // gleiche Daten = nur gehalten
@@ -283,7 +284,7 @@ class HandDevice : public ITrackedDeviceServerDriver {
       } else ctrlOk = false;
     }
     bool ok = ctrlOk;
-    if (!ok && m_cur.ok && (now - m_cur.t) < HALTE_S) {
+    if (!ok && m_cur.ok && (now - m_cur.t < HALTE_S || now - m_gemeldetT < HALTE_S)) {   // Live-Test 2026-12-19: Hand verschwand nach 0,4 s, obwohl der Dienst sie 1,5 s hielt
       ok = true;
       if (m_prev.ok) {
         // Geschwindigkeit mit weicher Totzone (Messrauschen der ruhigen Hand nicht vorausrechnen), begrenzt auf 4 m/s und 6 rad/s
@@ -405,7 +406,7 @@ private:
   Samp m_cur, m_prev; double m_lat = -1.0; Vec3 m_vf{0, 0, 0}, m_wf{0, 0, 0}, m_dp{0, 0, 0}; Quat m_dq{0, 0, 0, 1}; double m_dispT = -1.0; Vec3 m_vel{0, 0, 0}; uint32_t m_lastSeq = 0; float m_lastPos[3] = {0, 0, 0}, m_lastQuat[4] = {0, 0, 0, 0};
   int m_stil = 0, m_var = 0; double m_varT = -1.0; bool m_inputAktiv = false; double m_inputT = -1.0;
   uint32_t m_otherId = k_unTrackedDeviceIndexInvalid, m_klasseIdx = k_unTrackedDeviceIndexInvalid; bool m_klasseOk = false;
-  uint32_t m_ctrlIdx = k_unTrackedDeviceIndexInvalid; double m_ctrlT = -1.0; Vec3 m_offP{0, 0, 0}; Quat m_offQ{0, 0, 0, 1};
+  uint32_t m_ctrlIdx = k_unTrackedDeviceIndexInvalid; double m_ctrlT = -1.0, m_gemeldetT = -1.0; Vec3 m_offP{0, 0, 0}; Quat m_offQ{0, 0, 0, 1};
 };
 
 class Provider : public IServerTrackedDeviceProvider {
