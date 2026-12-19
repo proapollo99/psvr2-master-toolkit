@@ -1,5 +1,5 @@
 """Handtracking-Dienst: PSVR2-Kamerastream -> MediaPipe -> 3D -> Skelett -> Shared Memory fuer den SteamVR-Treiber.
-Aufruf: dienst.py [Sekunden (0 = bis Strg+C)] [--modus haende|controller] [--aussehen quest3|hell|dunkel|controller|unsichtbar]
+Aufruf: dienst.py [Sekunden (0 = bis Strg+C)] [--modus haende|controller] [--aussehen quest3|hell|dunkel|controller|unsichtbar] [--erkennung cpu|gpu]
 Modus/Aussehen stehen in einstellungen.json (umschalten auch mit modus.py oder Geste: links Daumen an kleinen Finger 1,5 s).
 Voraussetzung: SteamVR laeuft, Headset getragen."""
 import argparse, os, pickle, ctypes, mmap, struct, subprocess, sys, time, numpy as np, cv2, openvr, mediapipe as mp
@@ -193,11 +193,30 @@ def sichere(mitschnitt, ziel):
 
 def flags_von(e): return (1 if e["modus"] == "controller" else 0) | (steuerung.AUSSEHEN.index(e["aussehen"]) << 8)
 
+class AugeSicher:
+    """Grafikkarten-Erkennung mit Rueckfall: faellt DirectML aus (Treiber-Neustart, Spielabsturz), uebernimmt MediaPipe auf der CPU."""
+    def __init__(self, E, h): import auge_gpu; self.E, self.h = E, h; self.a = auge_gpu.AugeGPU(E, h); self.gpu = True
+    def run(self, img, ts):
+        try: return self.a.run(img, ts)
+        except Exception as ex:
+            if not self.gpu: raise
+            print(f"Grafikkarten-Erkennung ausgefallen ({type(ex).__name__}: {ex}) -> CPU", flush=True); self.gpu = False; self.a = Auge(self.E, self.h); return self.a.run(img, ts)
+
+def baue_augen(art, E, h):
+    if art == "gpu":
+        try:
+            import auge_gpu
+            augen = [AugeSicher(E, h), AugeSicher(E, h)]; print("Erkennung: Grafikkarte, niedrige GPU-Prioritaet:", auge_gpu.gpu_vorrang_niedrig(), flush=True); return augen
+        except Exception as ex: print(f"Grafikkarten-Erkennung nicht verfuegbar ({type(ex).__name__}: {ex}) -> CPU", flush=True)
+    return [Auge(E, h), Auge(E, h)]
+
 def argumente(argv):
     p = argparse.ArgumentParser(description="PSVR2 Handtracking-Dienst")
     p.add_argument("dauer", nargs="?", type=float, default=0.0, help="Sekunden (0 = bis Strg+C)")
     p.add_argument("--modus", choices=steuerung.MODI); p.add_argument("--aussehen", choices=steuerung.AUSSEHEN)
     p.add_argument("--aufzeichnen", action="store_true", help="Testaufzeichnung: Kamerabild mit Handpunkten + VR-Spiegel nach aufnahmen/")
+    p.add_argument("--roh", action="store_true", help="mit --aufzeichnen: jedes 30. Kamerabild unbearbeitet als PNG (Kontrast-/Erkennungsvergleich; nach der Auswertung loeschen)")
+    p.add_argument("--erkennung", choices=("cpu", "gpu"), default="cpu", help="gpu = Grafikkarte (DirectML, auge_gpu.py), faellt bei Fehlern auf cpu zurueck")
     p.add_argument("--feed", default=FEED_NAME, help="Name des Shared Memory (Tests: eigener Name, nie der Live-Feed)")
     a = p.parse_args(argv)
     if not (0 <= a.dauer < 1e7): p.error("dauer ausserhalb 0..1e7")
@@ -211,7 +230,7 @@ def main(argv=None):
     beob = steuerung.Beobachter(); einst = beob.aktuell(); print("Modus:", einst["modus"], "Aussehen:", einst["aussehen"], "Vorrang:", vorrang(), flush=True)
     vs = openvr.init(openvr.VRApplication_Background); cam = openvr.VRTrackedCamera(); hmd = openvr.k_unTrackedDeviceIndex_Hmd
     w, h, size = cam.getCameraFrameSize(hmd, 0); E = w // 2
-    augen = [Auge(E, h), Auge(E, h)]; pool = ThreadPoolExecutor(4)
+    augen = baue_augen(a.erkennung, E, h); pool = ThreadPoolExecutor(4)
     arr = (openvr.HmdMatrix34_t * 2)()
     vs.getArrayTrackedDeviceProperty(hmd, openvr.Prop_CameraToHeadTransforms_Matrix34_Array, openvr.k_unHmdMatrix34PropertyTag, arr, ctypes.sizeof(arr))
     geom.T = [np.array([[arr[i].m[r][c] for c in range(4)] for r in range(3)]) for i in range(2)]
@@ -245,6 +264,8 @@ def main(argv=None):
     if a.aufzeichnen:
         import aufzeichnung
         auf = aufzeichnung.Aufzeichnung(AUFNAHMEN, time.strftime("%Y-%m-%d_%H%M%S"), oeffne_spiegel=lambda: openvr.VRCompositor().showMirrorWindow())
+    roh = os.path.join(AUFNAHMEN, time.strftime("roh_%Y-%m-%d_%H%M%S")) if a.aufzeichnen and a.roh else None
+    if roh: os.makedirs(roh, exist_ok=True)
     t_bild = t_status = time.perf_counter(); n_status = 0; neustarts = 0; strom_fehler = 0; tc = t0
     getragen = False; t_tragen = t_hand = -1e9                                     # nur dann Kamerabild aufzeichnen
     warte = STILLSTAND_S; abgesetzt = False; t_standby_anf = 0.0
@@ -313,6 +334,7 @@ def main(argv=None):
                 if auf is not None and (getragen or tc - t_hand < 10.0):
                     try: auf.kamera(g, E, found, tc - t0, f"t={tc - t0:7.2f}s  L={tr.ausgabe[0] is not None} R={tr.ausgabe[1] is not None}  Modus {einst['modus']}")
                     except Exception as ex: print("Aufzeichnung aus:", type(ex).__name__, ex, flush=True); auf.zu(); auf = None
+                if roh and getragen and n % 30 == 0: pool.submit(cv2.imwrite, os.path.join(roh, f"{tc:.3f}.png"), g.copy())
                 kopf_merken(vs); kp = kopfpose(vs, hdr, tc)
                 Rk, tk = kp if kp is not None else (None, None)
                 out = tr.update(found if kp is not None else [[], []], tc, Rk, tk)   # ohne Kopfpose keine Messung (nur Halten)
@@ -372,6 +394,10 @@ def main(argv=None):
         try: cam.releaseVideoStreamingService(handle)
         except Exception: pass
         openvr.shutdown(); pool.shutdown()
+        if isinstance(augen[0], AugeSicher):
+            import auge_gpu
+            for x in augen: x.a = None
+            auge_gpu.schliesse()
         if sichere(mitschnitt, ziel): print("Mitschnitt:", ziel, flush=True)
         print("Zaehler:", tr.Z, "Bilder:", n, "in", round(time.perf_counter() - t0, 1), "s, Kopf", KOPF_Z, "Strom-Neustarts", neustarts, "Strom-Fehler", strom_fehler)
 

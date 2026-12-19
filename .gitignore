@@ -53,6 +53,7 @@ HandTracking/treiber-backup/
 HandTracking/hand_probe/
 HandTracking/stimmen/
 HandTracking/modelle/
+HandTracking/gpu_lib/
 HandTracking/.venv/
 HandTracking/**/__pycache__/
 HandTracking/treiber/extern/

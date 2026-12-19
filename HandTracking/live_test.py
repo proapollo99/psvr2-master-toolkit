@@ -50,7 +50,7 @@ def main():
     vs = openvr.init(openvr.VRApplication_Background)
     if not treiber_geladen(): print("Treiber psvr2hands ist in SteamVR nicht aktiv - Test nicht gestartet"); openvr.shutdown(); return 2
     log = open(os.path.join(AUF, f"live_{stempel}_dienst.log"), "w")
-    d = subprocess.Popen([PY, "-u", "dienst.py", "900", "--aufzeichnen"], cwd=HIER, stdout=log, stderr=subprocess.STDOUT); sp = None
+    d = subprocess.Popen([PY, "-u", "dienst.py", "900", "--aufzeichnen", "--roh", "--erkennung", "cpu" if "--cpu" in sys.argv else "gpu"], cwd=HIER, stdout=log, stderr=subprocess.STDOUT); sp = None
     if "--ohne-spiel" not in sys.argv: os.startfile("steam://rungameid/868020")
     fertig = False
     sage("Hallo Uli, gleich geht der Test los. Setz bitte das Headset auf und halte beide Hände vor dich.")
