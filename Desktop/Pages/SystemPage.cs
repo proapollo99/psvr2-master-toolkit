@@ -20,13 +20,16 @@ public sealed class SystemPage : PageBase
     {
         // ---- Windows
         var w = new StackPanel();
+        foreach (var c in WindowsTweaks.Checks()) w.Children.Add(Ui.Status(c.Ok ? Level.Ok : Level.Bad, c.Text));   // grün = optimal, rot = ändern
+        w.Children.Add(Ui.Buttons(Ui.Btn(WindowsTweaks.AllOptimal ? "Alles optimal ✓" : "Alles auf einmal optimal setzen", (_, _) => Do(WindowsTweaks.ApplyOptimal), !WindowsTweaks.AllOptimal,
+            "Energieplan Höchstleistung, Game DVR aus, Spielmodus an, USB-/PCIe-Energiesparen aus, kein Schlafmodus am Netz – vorher gesichert")));
+        ((FrameworkElement)w.Children[^1]).Margin = new Thickness(0, 0, 0, 12);
         w.Children.Add(Ui.Row("Game DVR / Hintergrundaufnahme", Ui.Switch(WindowsTweaks.GameDvrOff ? "aus" : "an – kostet Leistung", WindowsTweaks.GameDvrOff, off => Do(() => { Backups.Create("windows"); WindowsTweaks.SetGameDvr(off); AppLog.Ok($"Game DVR {(off ? "aus" : "an")}."); })),
             "Xbox-Aufnahme im Hintergrund – sollte für VR aus sein."));
         w.Children.Add(Ui.Row("Spielmodus", Ui.Switch(WindowsTweaks.GameModeOn ? "an" : "aus", WindowsTweaks.GameModeOn, on => Do(() => { Backups.Create("windows"); WindowsTweaks.SetGameMode(on); AppLog.Ok($"Spielmodus {(on ? "an" : "aus")}."); })),
             "Windows bevorzugt das Spiel bei CPU-Zeit und unterdrückt Updates im Spiel."));
         w.Children.Add(Ui.Row("USB-Energiesparen", Ui.Switch(WindowsTweaks.UsbSuspendOff ? "aus" : "an – kann Aussetzer verursachen", WindowsTweaks.UsbSuspendOff, off => Do(() => { Backups.Create("windows"); WindowsTweaks.SetUsbSuspend(off); AppLog.Ok($"USB-Energiesparen {(off ? "aus" : "an")}."); })),
             $"Gilt für den aktiven Energieplan „{WindowsTweaks.ActiveSchemeName()}“ (Netzbetrieb)."));
-        if (!WindowsTweaks.AllOptimal) w.Children.Add(Ui.Buttons(Ui.Btn("Alle optimal setzen", (_, _) => Do(WindowsTweaks.ApplyOptimal), true)));
         w.Children.Add(Ui.Status(WindowsTweaks.HagsOn ? Level.Ok : Level.Info, $"Hardwarebeschleunigte GPU-Planung: {(WindowsTweaks.HagsOn ? "an" : "aus")} (Windows-Einstellungen → Grafik, Neustart nötig). Laut Microsoft nur eine wählbare Option ohne garantierten Gewinn – am besten mit der Seite „Messen“ vorher/nachher vergleichen."));
         w.Children.Add(Ui.Status(Level.Info, $"Speicher-Integrität (Kernisolierung): {(WindowsTweaks.MemoryIntegrityOn ? "an" : "aus")} – Sicherheitsfunktion, wird hier bewusst nicht geändert."));
         Add(Ui.Card("Windows", w, "Jede Änderung wird vorher gesichert."));

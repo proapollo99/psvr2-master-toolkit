@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+﻿using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using FramePacer.App.Controls;
@@ -14,6 +14,7 @@ public sealed class GamesPage : PageBase
     public override string Icon => "";
 
     bool _showAll;
+    readonly Dictionary<string, Task<(string Dir, Foveated.GameApi Api, List<string> AntiCheat)>> _api = new();
     static readonly string[] OwnKeys = { "preferredRefreshRate", "resolutionScale", "motionSmoothingOverride", "framesToThrottle", "additionalFramesToPredict" };
 
     void Set(string key, string reason, Action<JsonObject> mutate) => _ = Ui.Guard(async () =>
@@ -54,6 +55,61 @@ public sealed class GamesPage : PageBase
         if (shown == 0) Add(Ui.Card("Keine Spiele", Ui.Status(Level.Info, "Noch kein Spiel mit eigenen Einstellungen oder Messung. Schalter oben zeigt alle Einträge.")));
     }
 
+    /// <summary>Erkennt OpenVR/OpenXR im Spielordner und bietet Foveated Rendering pro Spiel als Schalter an.</summary>
+    UIElement FoveatedRow(string key)
+    {
+        if (!_api.TryGetValue(key, out var scan))
+        {
+            // Ordner-Suche nur einmal und ohne die Oberfläche anzuhalten; Steam-Daten vorher im Oberflächen-Thread lesen
+            var m = System.Text.RegularExpressions.Regex.Match(key, @"^steam\.app\.(\d+)$");
+            var steamDir = m.Success ? SteamVr.InstallDir(m.Groups[1].Value) : null;
+            var all = SteamVr.InstallDirs();
+            AppSettings.Current.GameExes.TryGetValue(key, out var chosen);
+            _api[key] = scan = Task.Run(() => Scan(key, steamDir, all, chosen));
+            scan.ContinueWith(_ => Dispatcher.BeginInvoke(Refresh), TaskScheduler.Default);
+        }
+        if (!scan.IsCompleted) return Ui.Row("Foveated Rendering", Muted("wird geprüft …"));
+        if (scan.IsFaulted) return Ui.Row("Foveated Rendering", Muted("Spielordner nicht lesbar"));
+        var (dir, api, antiCheat) = scan.Result;
+        if (dir == null || !api.Known)
+        {
+            var row = new StackPanel();
+            row.Children.Add(Muted(dir == null ? "Spiel nicht gefunden" : "weder OpenVR noch OpenXR erkannt"));
+            row.Children.Add(Ui.Buttons(Ui.Btn("Programm wählen …", (_, _) => ChooseExe(key))));
+            return Ui.Row("Foveated Rendering", row);
+        }
+        bool on = Foveated.IsOnForGame(api);
+        if (!on && antiCheat.Count > 0) return Ui.Row("Foveated Rendering", Muted($"gesperrt – Anti-Cheat ({antiCheat[0]}), sonst droht eine Kontosperre"));
+        return Ui.Row("Foveated Rendering", Ui.Switch(on ? "an" : "aus", on, v => _ = Ui.Guard(async () =>
+        {
+            try { await Task.Run(() => Foveated.SetForGame(dir, api, v)); }
+            finally { Refresh(); }
+        })), $"Erkannt: {api.Text} · {dir}. Wirkt beim nächsten Spielstart; bei Anti-Cheat wird abgelehnt.");
+    }
+
+    static TextBlock Muted(string text) => new() { Text = text, Style = Ui.S("MutedText") };
+
+    static (string Dir, Foveated.GameApi Api, List<string> AntiCheat) Scan(string key, string steamDir, List<string> steamDirs, string chosen)
+    {
+        var parsed = GameLocator.ParseKey(key);
+        var exe = chosen != null && System.IO.File.Exists(chosen) ? chosen
+                : parsed is { } p ? GameLocator.Find(p.Exe, steamDirs) : null;
+        var dir = exe != null ? GameLocator.GameDir(exe) : steamDir;
+        var api = Foveated.Detect(dir);
+        if (exe != null) api = api with { Exe = exe, OpenXr = api.OpenXr || parsed is { OpenXr: true } };
+        return (dir, api, dir == null ? new() : Foveated.FindAntiCheat(dir));
+    }
+
+    void ChooseExe(string key)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Programmdatei des Spiels wählen", Filter = "Programme (*.exe)|*.exe" };
+        if (dlg.ShowDialog() != true) return;
+        AppSettings.Current.GameExes[key] = dlg.FileName;
+        AppSettings.Current.Save();
+        _api.Remove(key);
+        Refresh();
+    }
+
     UIElement GameCard(string key, JsonObject s, string name, MeasureResult last, int gHz, int gPct, bool perApp)
     {
         int hz = (int)(VrConfig.Num(s, "preferredRefreshRate") ?? 0);
@@ -72,6 +128,7 @@ public sealed class GamesPage : PageBase
         sp.Children.Add(Ui.Row("Motion Smoothing", Ui.Segments("ms" + key, new (string, object)[] { ("wie global", 0), ("aus", 2), ("an", 1) }, sm == 3 ? 1 : sm, v =>
             Set(key, $"spiel-ms-{v}", x => { if ((int)v == 0) x.Remove("motionSmoothingOverride"); else x["motionSmoothingOverride"] = (int)v; }))));
 
+        sp.Children.Add(FoveatedRow(key));
         if (last != null)
         {
             DateTime.TryParse(last.Zeit, out var t);

@@ -38,6 +38,55 @@ public static class Foveated
         fs.Position = 0x3C; int pe = br.ReadInt32(); fs.Position = pe + 4; return br.ReadUInt16() == 0x8664;
     }
 
+    // ---------------------------------------------------------------- API-Erkennung pro Spiel
+    public sealed record GameApi(bool OpenVr, bool OpenXr, string Exe, IReadOnlyList<string> OpenVrDirs)
+    {
+        public string Text => OpenVr && OpenXr ? "OpenVR + OpenXR" : OpenVr ? "OpenVR" : OpenXr ? "OpenXR" : "unbekannt";
+        public bool Known => OpenVr || OpenXr;
+    }
+
+    static readonly string[] SkipExe = { "crash", "unins", "setup", "redist", "vc_", "dxsetup", "vrwebhelper", "launcher", "eac_", "start_protected_game", "easyanticheat", "beservice", "battleye" };
+
+    /// <summary>OpenVR = openvr_api.dll im Spielordner, OpenXR = openxr_loader*.dll. Exe = größte Programmdatei (Heuristik).</summary>
+    public static GameApi Detect(string gameDir)
+    {
+        if (string.IsNullOrEmpty(gameDir) || !Directory.Exists(gameDir)) return new(false, false, null, Array.Empty<string>());
+        var o = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 4, IgnoreInaccessible = true };
+        bool xr = false; string exe = null; long best = 0;
+        var vrDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in Directory.EnumerateFiles(gameDir, "*", o))
+        {
+            var n = Path.GetFileName(f).ToLowerInvariant();
+            if (n is "openvr_api.dll" or "openvr_api_orig.dll") vrDirs.Add(Path.GetDirectoryName(f));
+            else if (n.StartsWith("openxr_loader") && n.EndsWith(".dll")) xr = true;
+            else if (n.EndsWith(".exe") && !SkipExe.Any(n.Contains))
+            {
+                long len; try { len = new FileInfo(f).Length; } catch { continue; }
+                if (len > best) { best = len; exe = f; }
+            }
+        }
+        return new(vrDirs.Count > 0, xr, exe, vrDirs.ToList());
+    }
+
+    /// <summary>Foveated-Modul für alle erkannten APIs des Spiels an/aus (Anti-Cheat wird in den Einzelfunktionen geprüft).</summary>
+    public static void SetForGame(string gameDir, GameApi api, bool on)
+    {
+        if (on && !Built) throw new InvalidOperationException("Foveated-Modul nicht gebaut (FoveatedModul\\build.cmd).");
+        // Ganzen Spielordner prüfen: die Exe liegt oft tiefer als der Anti-Cheat-Ordner
+        var ac = on ? FindAntiCheat(gameDir) : new();
+        if (ac.Count > 0) throw new InvalidOperationException($"Anti-Cheat gefunden ({string.Join(", ", ac)}) – abgelehnt, sonst droht eine Sperre.");
+        if (api.OpenVr) { if (on) InstallOpenVr(gameDir); else UninstallOpenVr(gameDir); }
+        if (api.OpenXr)
+        {
+            if (api.Exe == null) throw new InvalidOperationException("Keine Programmdatei des Spiels gefunden.");
+            if (on) AllowXr(api.Exe); else DisallowXr(Path.GetFileName(api.Exe));
+        }
+    }
+
+    public static bool IsOnForGame(GameApi api) =>
+        api.Known && (!api.OpenVr || api.OpenVrDirs.Any(d => File.Exists(Path.Combine(d, "openvr_api_orig.dll"))))
+                  && (!api.OpenXr || (api.Exe != null && XrLayerOn && XrAllowed().Contains(Path.GetFileName(api.Exe), StringComparer.OrdinalIgnoreCase)));
+
     // ---------------------------------------------------------------- OpenVR-Spiele
     public sealed record OpenVrDir(string Folder, bool Installed);
 
