@@ -11,6 +11,7 @@ SCHRITTE = [("Handruecken", "Halte beide Hände mit gespreizten Fingern vor dich
             ("Ruhig", "Halte beide Hände ganz ruhig. Achte auf das Zittern.", 10),
             ("Schnell", "Beweg beide Hände schnell hin und her, auf und ab.", 12),
             ("Haengen", "Lass die Arme locker hängen und heb sie dann wieder.", 14),
+            ("Kopf", "Halte die Hände still und beweg nur den Kopf, nach links, rechts, oben und unten.", 12),
             ("Kreuzen", "Kreuze die Hände langsam und nimm sie wieder auseinander. Zweimal.", 14),
             ("KreuzenSchnell", "Und jetzt schnell kreuzen und wieder auseinander, mehrmals.", 12),
             ("Controller", "Nimm beide Controller in die Hände und beweg sie. Schau, ob die Hände daran sitzen.", 30),
@@ -48,6 +49,7 @@ def main():
     stempel = datetime.now().strftime("%Y-%m-%d_%H%M%S"); stop = os.path.join(AUF, "STOP")
     if os.path.exists(stop): os.remove(stop)
     vs = openvr.init(openvr.VRApplication_Background)
+    if pid := dienst.spiel_laeuft(): print(f"VR-Spiel laeuft (Prozess {pid}) - Test nicht gestartet"); openvr.shutdown(); return 3
     if not treiber_geladen(): print("Treiber psvr2hands ist in SteamVR nicht aktiv - Test nicht gestartet"); openvr.shutdown(); return 2
     log = open(os.path.join(AUF, f"live_{stempel}_dienst.log"), "w")
     d = subprocess.Popen([PY, "-u", "dienst.py", "900", "--aufzeichnen", "--roh", "--erkennung", "cpu" if "--cpu" in sys.argv else "gpu"], cwd=HIER, stdout=log, stderr=subprocess.STDOUT); sp = None

@@ -47,10 +47,13 @@ class FakeCam:
     def acquireVideoStreamingService(self, hmd): self.anforderungen += 1; FakeCam.letzte = self; return self.anforderungen
     def releaseVideoStreamingService(self, h): pass
     def getVideoStreamFrameBuffer(self, h, typ, buf, size):
+        if buf is not None: return self.kopf()                 # Bild holen: gleiche Nummer wie eben abgefragt
         time.sleep(0.028)
         if self.vr.abgesetzt() or (FakeCam.stall_nach is not None and self.seq >= FakeCam.stall_nach and self.anforderungen == 1):
             if self.seq % 2: raise RuntimeError("VRTrackedCameraError_NoFrameAvailable (Test)")
         else: self.seq += 1
+        return self.kopf()
+    def kopf(self):
         qpc = ctypes.c_int64(); ctypes.windll.kernel32.QueryPerformanceCounter(ctypes.byref(qpc))
         f = ctypes.c_int64(); ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(f))
         exp = int(qpc.value - 0.02 * f.value)

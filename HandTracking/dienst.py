@@ -217,11 +217,17 @@ def argumente(argv):
     p.add_argument("--aufzeichnen", action="store_true", help="Testaufzeichnung: Kamerabild mit Handpunkten + VR-Spiegel nach aufnahmen/")
     p.add_argument("--roh", action="store_true", help="mit --aufzeichnen: jedes 30. Kamerabild unbearbeitet als PNG (Kontrast-/Erkennungsvergleich; nach der Auswertung loeschen)")
     p.add_argument("--erkennung", choices=("cpu", "gpu"), default="cpu", help="gpu = Grafikkarte (DirectML, auge_gpu.py), faellt bei Fehlern auf cpu zurueck")
+    p.add_argument("--kein-spiel", action="store_true", help="Testlauf: nicht starten, wenn ein VR-Spiel laeuft")
     p.add_argument("--feed", default=FEED_NAME, help="Name des Shared Memory (Tests: eigener Name, nie der Live-Feed)")
     a = p.parse_args(argv)
     if not (0 <= a.dauer < 1e7): p.error("dauer ausserhalb 0..1e7")
     if not (a.feed.startswith("Local\\") and 6 < len(a.feed) < 128 and a.feed[6:].replace("_", "").replace("-", "").isalnum()): p.error("feed: Local\\<Name> erwartet")
     return a
+
+def spiel_laeuft():
+    """Prozessnummer des laufenden VR-Spiels (0 = keins). 2026-12-19: Tests liefen versehentlich neben Beat Saber."""
+    try: return int(openvr.VRApplications().getCurrentSceneProcessId())
+    except Exception: return 0
 
 def main(argv=None):
     a = argumente(sys.argv[1:] if argv is None else argv)
@@ -229,6 +235,7 @@ def main(argv=None):
         e = steuerung.lade(); e.update({k: v for k, v in (("modus", a.modus), ("aussehen", a.aussehen)) if v}); steuerung.speichere(e)
     beob = steuerung.Beobachter(); einst = beob.aktuell(); print("Modus:", einst["modus"], "Aussehen:", einst["aussehen"], "Vorrang:", vorrang(), flush=True)
     vs = openvr.init(openvr.VRApplication_Background); cam = openvr.VRTrackedCamera(); hmd = openvr.k_unTrackedDeviceIndex_Hmd
+    if a.kein_spiel and (pid := spiel_laeuft()): print(f"VR-Spiel laeuft (Prozess {pid}) - Dienst nicht gestartet", flush=True); openvr.shutdown(); return 3
     w, h, size = cam.getCameraFrameSize(hmd, 0); E = w // 2
     augen = baue_augen(a.erkennung, E, h); pool = ThreadPoolExecutor(4)
     arr = (openvr.HmdMatrix34_t * 2)()
@@ -251,6 +258,8 @@ def main(argv=None):
     def hole():
         """Neuestes Kamerabild holen und Erkennung starten -> (hdr, Bild, Hand-Futures, Marker-Futures) oder None (kein neues Bild)."""
         nonlocal nr
+        # erst nur die Kopfdaten (0,02 ms): mit Puffer kopiert OpenVR jedes Mal 8 MB (~6 ms), auch wenn kein neues Bild da ist
+        if cam.getVideoStreamFrameBuffer(handle, 0, None, 0).nFrameSequence == last: return None
         b = puffer[nr % 2]; hdr = cam.getVideoStreamFrameBuffer(handle, 0, b, size)
         if hdr.nFrameSequence == last: return None
         nr += 1; g = np.frombuffer(b, np.uint8).reshape(h, w, 4)[:, :, 0]; ts = nr * 17
@@ -402,4 +411,4 @@ def main(argv=None):
         print("Zaehler:", tr.Z, "Bilder:", n, "in", round(time.perf_counter() - t0, 1), "s, Kopf", KOPF_Z, "Strom-Neustarts", neustarts, "Strom-Fehler", strom_fehler)
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
