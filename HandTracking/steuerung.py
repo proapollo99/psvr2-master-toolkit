@@ -147,6 +147,27 @@ class Griff:
         elif now - self.ruhe[0] > self.RUHE_S: self.an = False; self.weg = []
         return self.an and now - self.t_kamera > self.KAMERA_S
 
+class Vorrang:
+    """Wer bekommt in SteamVR die Handrolle? Nachtest 2026-12-19: eingeschaltete, weggelegte Controller behielten sie, das Spiel zeigte die
+    Haende am Ablageort, obwohl die Kamera beide Haende sah. -> True: Kamerahand (Controller liegt woanders), False: Controller.
+    An: Kamerahand AN_S lang weiter als FERN vom Controller. Aus: Hand wieder nah am Controller oder Controller ohne sichtbare Hand bewegt."""
+    FERN, NAH, AN_S, AUS_S, WEG_M = 0.35, 0.25, 0.5, 0.2, 0.10
+    def __init__(self): self.an, self.t_fern, self.t_nah, self.weg, self.t_hand = False, None, None, [], -1e9
+    def update(self, pc, hand, now):
+        """pc = Controllerposition oder None (aus/nicht verfolgt), hand = Position der frisch gesehenen Kamerahand oder None."""
+        if pc is None or not np.isfinite(pc).all(): self.__init__(); return False
+        pc = np.asarray(pc, float); self.weg = [w for w in self.weg if now - w[0] <= 1.0] + [(now, pc)]
+        if hand is not None:
+            self.t_hand = now; d = float(np.linalg.norm(np.asarray(hand) - pc))
+            self.t_fern = (self.t_fern or now) if d > self.FERN else None
+            self.t_nah = (self.t_nah or now) if d < self.NAH else None
+            if not self.an and self.t_fern is not None and now - self.t_fern >= self.AN_S: self.an = True
+            elif self.an and self.t_nah is not None and now - self.t_nah >= self.AUS_S: self.an = False
+        else:
+            if now - self.t_hand > 0.3: self.t_fern = self.t_nah = None
+            if self.an and now - self.t_hand > 0.3 and max(np.linalg.norm(pc - w[1]) for w in self.weg) > self.WEG_M: self.an = False
+        return self.an
+
 def verknuepfe(Rc, pc, kal, o):
     """Controller-Modus: Handpose = Controllerpose * gelernter Versatz; Finger aus der Kamera (o) oder zuletzt bekannt.
     Gleiche Rechnung wie im Treiber (pos = pc + Rc*pm, q = qc*qm). Ohne fertige Kalibrierung: reine Kamerapose."""

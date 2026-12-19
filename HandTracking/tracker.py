@@ -92,17 +92,21 @@ class Adaptiv:
 class FingerFilter:
     """Punkte relativ zur Hand: Handflaeche ruhig (Euro), jeder Finger fuer sich rauschbewusst (Adaptiv ueber seine Gelenke).
     Grund (Live-Test 2026-12-19): Zeigefinger und Daumen zuckten ohne Bewegung; ein gemeinsamer schneller Filter liess Rauschen durch."""
+    SICHT = (0.2, 0.8, 0.1)      # (unten, voll ab, kleinster Anteil)
     FINGER = [[2, 3, 4], [6, 7, 8], [10, 11, 12], [14, 15, 16], [18, 19, 20]]
     def __init__(self, *p): self.p = p; self.x, self.t = None, 0.0; self.flaeche = Euro(0.3, 1.0); self.f = [Adaptiv(*p, dim=9) for _ in self.FINGER]
-    def __call__(self, x, t):
-        x = np.asarray(x, float)
+    def __call__(self, x, t, sicht=1.0):
+        """sicht = |cos| zwischen Handflaeche und Blickrichtung (1 = flach zur Kamera, 0 = Kante). Nachtest 2026-12-19: bei Kantensicht
+        zuckten die Finger ~10x so stark (P50 15-22 statt 1,4 Grad) -> dort nur langsam nachfuehren, grosse Spruenge nicht sofort uebernehmen."""
+        x = np.asarray(x, float); u, o, k = self.SICHT; v = float(np.clip((sicht - u) / (o - u), k, 1.0))
         if self.x is None or t - self.t > HALTEN:
             self.x, self.t, self.roh = x.copy(), t, x.copy(); self.flaeche.x = None
             for a in self.f: a.reset()
             self.flaeche(x, t); return self.x
         dt = max(t - self.t, 1e-3); self.t = t; y = self.flaeche(x, t).copy()
         for a, idx in zip(self.f, self.FINGER):
-            e, g = a.schritt((x[idx] - self.x[idx]).ravel(), (x[idx] - self.roh[idx]).ravel(), dt)
+            if v < 0.8: a.e1 = None                        # unsicher: kein sofortiges Nachziehen
+            e, g = a.schritt((x[idx] - self.x[idx]).ravel(), (x[idx] - self.roh[idx]).ravel(), dt); g *= v
             y[idx] = self.x[idx] + g * e.reshape(3, 3)
         self.x, self.roh = y, x.copy(); return self.x
 
@@ -112,8 +116,9 @@ class HandFilter:
     # 2026-12-13 nach Live-Test ("zucken und zittern"): ruhiger eingestellt, Mitschnitt: Ruck Lage -19 %, Drehung -22 %
     # 2026-12-14 Hand Lab ("zittert die ganze Zeit"): Mitschnitt 022021 Drehruck P90 1,97 -> 1,49 Grad, Fingerruck P90 6,1 -> 4,1 mm
     # 2026-12-19 Live-Test 5 (8 Mitschnitte): Lagefehler bei Bewegung 3,1 -> 2,2 cm, Fingerzucken P50 1,5 -> 0,6, P90 5,4 -> 4,1 Grad, Wiedereintritt P75 0,45 -> 0,14 s
-    def __init__(self, rt, pos=(0.3, 6.0, 1.5, 0.004, (0.10, 0.85)), rot=(0.06, 0.1, 0.7, 0.08), fin=(0.3, 2.5, 2.0, 0.012, (0.05, 0.7))):
-        self.rt = rt; self.ap, self.ar, self.ff = Adaptiv(*pos), Adaptiv(*rot), FingerFilter(*fin); self.q, self.t = None, 0.0; self.kipp = 0; self.lage_neu = False; self.unbestaetigt = False; self.fenster = deque(maxlen=5)
+    DREHT = (2.5, 4.0)      # rad/s: ab hier / voll gilt die Hand als drehend
+    def __init__(self, rt, pos=(0.3, 6.0, 3.0, 0.004, (0.06, 0.85)), rot=(0.06, 0.1, 0.7, 0.08), fin=(0.3, 2.5, 2.0, 0.012, (0.05, 0.7))):
+        self.rt = rt; self.ap, self.ar, self.ff = Adaptiv(*pos), Adaptiv(*rot), FingerFilter(*fin); self.q, self.t = None, 0.0; self.kipp = 0; self.lage_neu = False; self.unbestaetigt = False; self.fenster = deque(maxlen=5); self.auge = None
     def reset(self): self.q = None                     # Fingerfilter bleibt: Fingerlage springt beim Neustart der Pose nicht
     def reset_lage(self): self.lage_neu = True         # gleiche Hand, nur Lage neu verankern: Drehung bleibt gefiltert (kein Kippen)
     def __call__(self, P, now, maske=None):
@@ -124,7 +129,13 @@ class HandFilter:
         p, R = r; loc = (P - p) @ R; q = m2q(R)
         if maske is not None and maske.any() and self.ff.x is not None and now - self.ff.t <= HALTEN:
             loc = loc.copy(); loc[maske] = self.ff.x[maske]
-        lf = self.ff(loc, now)
+        sicht = 1.0
+        if self.auge is not None:
+            n = np.cross(P[5] - P[0], P[17] - P[0]); b = P[9] - self.auge; l = np.linalg.norm(n) * np.linalg.norm(b)
+            if l > 1e-9: sicht = abs(float(n @ b)) / l
+            # nur waehrend die Hand sich dreht: sonst bremst es echte Fingerbewegung (Abnahme: Einzelfinger 15 -> 19 Grad)
+            dreht = float(np.clip((np.linalg.norm(self.ar.v) - self.DREHT[0]) / (self.DREHT[1] - self.DREHT[0]), 0, 1)); sicht = 1.0 - dreht * (1.0 - sicht)
+        lf = self.ff(loc, now, sicht)
         if self.q is None or now - self.t > HALTEN:
             # Am Bildrand ist die Handflaechen-Drehung nicht messbar (Pruefstand: Rohdrehung dort 45-90 Grad daneben): dort nicht neu starten.
             # Eine laufende Spur darf in den Rand hinein (Drehung wird dann nur langsam nachgefuehrt), ein Neustart erst ausserhalb.
@@ -285,6 +296,7 @@ class Tracker:
         """found[e] = [(Label, Pixel(21,2)), ...] je Auge; R (3x3), t (3): Kopf->Treiberraum zum Aufnahmezeitpunkt.
         Alles Weitere (Filter, Spuren, Ausgabe) laeuft im Treiberraum. -> [links, rechts] (dict oder None)"""
         R = np.eye(3) if R is None else np.asarray(R); t = np.zeros(3) if t is None else np.asarray(t)
+        for f in self.filt: f.auge = t                     # Blickpunkt (Kopf) fuer die Guete der Fingerpunkte
         cand = sorted(((r[1], i, j, r[0]) for i, (_, a) in enumerate(found[0]) for j, (_, b) in enumerate(found[1]) if (r := stereo(a, b))), key=lambda c: c[0])
         if len(cand) > 1:
             # Geisterhand (Live-Test 2026-12-19, 107 von 2219 Bildern): linke Hand im einen und rechte im anderen Auge ergaben den kleinsten

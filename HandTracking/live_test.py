@@ -12,7 +12,8 @@ SCHRITTE = [("Handruecken", "Halte beide Hände mit gespreizten Fingern vor dich
             ("Schnell", "Beweg beide Hände schnell hin und her, auf und ab.", 12),
             ("Haengen", "Lass die Arme locker hängen und heb sie dann wieder.", 14),
             ("Kreuzen", "Kreuze die Hände langsam und nimm sie wieder auseinander. Zweimal.", 14),
-            ("Controller", "Schalte beide Controller ein, nimm sie in die Hände und beweg sie. Schau, ob die Hände daran sitzen.", 30),
+            ("KreuzenSchnell", "Und jetzt schnell kreuzen und wieder auseinander, mehrmals.", 12),
+            ("Controller", "Nimm beide Controller in die Hände und beweg sie. Schau, ob die Hände daran sitzen.", 30),
             ("Ablegen", "Leg die Controller wieder ab und zeig beide Hände.", 15)]
 
 def valid():
@@ -45,6 +46,7 @@ def main():
     d = subprocess.Popen([PY, "-u", "dienst.py", "900", "--aufzeichnen"], cwd=HIER, stdout=log, stderr=subprocess.STDOUT); sp = None
     if "--ohne-spiel" not in sys.argv: os.startfile("steam://rungameid/868020")
     fertig = False
+    sage("Hallo Uli, gleich geht der Test los. Setz bitte das Headset auf und halte beide Hände vor dich.")
     try:
         t0 = time.time(); seit = None
         while time.time() - t0 < 420 and d.poll() is None:                       # warten: getragen und mindestens eine Hand ununterbrochen 3 s im Bild
@@ -56,8 +58,12 @@ def main():
         sp = subprocess.Popen([PY, "vr_spiegel.py", "400", "15", os.path.join(AUF, f"live_{stempel}_vr.mp4")], cwd=HIER, stdout=log, stderr=subprocess.STDOUT)
         with open(os.path.join(AUF, f"live_{stempel}.csv"), "w", newline="") as fh:
             w = csv.writer(fh); w.writerow(["schritt", "uhrzeit", "qpc_s"])
-            sage("Hallo Uli. Die Aufnahme läuft, nur Kamera und VR-Bild. Wir fangen an.")
+            sage("Die Aufnahme läuft, nur Kamera und VR-Bild. Wir fangen an.")
             for name, text, s in SCHRITTE:
+                if name == "Controller" and None in dienst.finde_controller(vs):        # 2026-12-19: Schritt lief ohne verbundene Controller
+                    sage("Schalte bitte beide Controller mit der PS-Taste ein. Ich warte kurz."); t1 = time.time()
+                    while None in dienst.finde_controller(vs) and time.time() - t1 < 40: warte(vs, 0.5)
+                    print("Controller verbunden:", dienst.finde_controller(vs), flush=True)
                 sage(text); w.writerow([name, datetime.now().isoformat(), f"{time.perf_counter():.3f}"]); fh.flush(); print(name, datetime.now().time(), flush=True); warte(vs, s)
             w.writerow(["Ende", datetime.now().isoformat(), f"{time.perf_counter():.3f}"])
         fertig = True

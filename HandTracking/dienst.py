@@ -10,6 +10,7 @@ from tracker import Tracker
 from retarget import m2q, q2m
 
 FEED_SIZE = 24 + 2 * (16 + 12 + 16 + 31 * 16 * 2)
+VORRANG = 1 << 9           # hflags: Kamerahand soll die SteamVR-Handrolle bekommen (Controller liegt woanders)
 FEED_VERSION = 3          # 3: Kopf-Flags (Modus, Aussehen) + je Hand Controller-Index/Versatz (+ Handform-Variante Bit 16-23)
 FEED_NAME = "Local\\PSVR2HandTrackingFeed"
 STILLSTAND_S = 1.0        # so lange ohne neues Kamerabild -> Videostrom neu anfordern
@@ -86,11 +87,35 @@ def armband_lage(out, frisch, mk_px, Rk, tk, mkal, mletzt, mstat):
 
 def m34(m): return np.array([[m[r][c] for c in range(4)] for r in range(3)])
 
-KOPF_Z = {"bild": 0, "aktuell": 0, "keine": 0}   # Herkunft der Kopfpose (Diagnose, im Statusausdruck)
+KOPF_Z = {"verlauf": 0, "bild": 0, "aktuell": 0, "keine": 0}   # Herkunft der Kopfpose (Diagnose, im Statusausdruck)
 
-def kopfpose(vs, hdr):
+KOPF_V = []      # Verlauf (Zeit, Quaternion, Position) der Raw-Kopfpose
+
+def kopf_merken(vs):
+    """Aktuelle Kopfpose mit Zeitstempel in den Verlauf (0,6 s). Aus der Dienstschleife so oft wie moeglich aufrufen."""
+    cur = vs.getDeviceToAbsoluteTrackingPose(openvr.TrackingUniverseRawAndUncalibrated, 0, 1)[0]; t = time.perf_counter()
+    if not cur.bPoseIsValid: return
+    M = m34(cur.mDeviceToAbsoluteTracking.m)
+    if not np.isfinite(M).all(): return
+    q = m2q(M[:, :3])
+    if KOPF_V and q @ KOPF_V[-1][1] < 0: q = -q
+    KOPF_V.append((t, q, M[:, 3].copy()))
+    while KOPF_V and t - KOPF_V[0][0] > 0.6: KOPF_V.pop(0)
+
+def kopf_bei(tc, luecke=0.1):
+    """Kopfpose zum Zeitpunkt tc aus dem Verlauf (interpoliert) oder None. Nachtest 2026-12-19: 98 % der Bilder bekamen die Pose NACH der
+    Erkennung (~65 ms zu spaet) -> die Haende wanderten bei jeder Kopfdrehung mit und sprangen zurueck."""
+    for a, b in zip(reversed(KOPF_V[:-1]), reversed(KOPF_V)):
+        if a[0] <= tc <= b[0]:
+            if b[0] - a[0] > luecke: return None
+            f = (tc - a[0]) / max(b[0] - a[0], 1e-9); q = a[1] + f * (b[1] - a[1])
+            return q2m(q / np.linalg.norm(q)), a[2] + f * (b[2] - a[2])
+    return None
+
+def kopfpose(vs, hdr, tc=None):
     """Kopf->Treiberraum (R, t) zum Aufnahmezeitpunkt: Pose aus dem Kamerabild-Kopf (Standing) nach Raw umgerechnet; sonst aktuelle Raw-Pose.
-    Die Bildpose gilt nur, wenn sie zur aktuellen passt (< 0,3 m und < 30 Grad): ein falsch angenommenes Universum faellt so heraus."""
+    Die Bildpose gilt nur, wenn sie zur aktuellen passt (< 0,3 m und < 30 Grad): ein falsch angenommenes Universum faellt so heraus. Vorrang hat der eigene Verlauf (tc): genau zum Aufnahmezeitpunkt und immer aus derselben Quelle."""
+    if tc is not None and (v := kopf_bei(tc)) is not None: KOPF_Z["verlauf"] += 1; return v
     cur = vs.getDeviceToAbsoluteTrackingPose(openvr.TrackingUniverseRawAndUncalibrated, 0, 1)[0]
     c = m34(cur.mDeviceToAbsoluteTracking.m) if cur.bPoseIsValid else None
     if c is not None and not np.isfinite(c).all(): c = None
@@ -194,6 +219,7 @@ def main(argv=None):
     geom.T, korr = controller_abgleich.anwenden(geom.T)
     if korr: print(f"Kamerakorrektur aus {korr.get('quelle')} aktiv (kamera_korrektur.json; Datei loeschen = aus)", flush=True)
     tr = Tracker(); kal = [steuerung.ControllerKalib(), steuerung.ControllerKalib()]; geste = steuerung.Gesten(); griff = [steuerung.Griff(0), steuerung.Griff(1)]
+    vorrang_s = [steuerung.Vorrang(), steuerung.Vorrang()]; vr_alt = [False, False]
     form = [handposen.Formwahl("left"), handposen.Formwahl("right")]
     mkal = armband.MarkerKalib(); mletzt = [None, None]; mstat = {"gesehen": 0, "gelernt": 0, "getragen": 0}   # Armband-Marker
     sink = [None, None]                                                   # letzte frische Hand je Seite (Kopfraum) fuer absinken()   # Handform-Variante des Rendermodells je Seite
@@ -224,7 +250,7 @@ def main(argv=None):
     warte = STILLSTAND_S; abgesetzt = False; t_standby_anf = 0.0
     try:
         while not a.dauer or time.perf_counter() - t0 < a.dauer:
-            jetzt = time.perf_counter()
+            jetzt = time.perf_counter(); kopf_merken(vs)
             if jetzt - t_status >= 5.0:                              # Status zeitbasiert: auch ein stehender Videostrom ist sichtbar
                 del alter[:-60]
                 print(f"{(n - n_status) / (jetzt - t_status):.0f} Bilder/s, Alter {np.mean(alter) * 1000 if alter else float('nan'):.0f} ms, Modus {einst['modus']}, "
@@ -287,7 +313,7 @@ def main(argv=None):
                 if auf is not None and (getragen or tc - t_hand < 10.0):
                     try: auf.kamera(g, E, found, tc - t0, f"t={tc - t0:7.2f}s  L={tr.ausgabe[0] is not None} R={tr.ausgabe[1] is not None}  Modus {einst['modus']}")
                     except Exception as ex: print("Aufzeichnung aus:", type(ex).__name__, ex, flush=True); auf.zu(); auf = None
-                kp = kopfpose(vs, hdr)
+                kopf_merken(vs); kp = kopfpose(vs, hdr, tc)
                 Rk, tk = kp if kp is not None else (None, None)
                 out = tr.update(found if kp is not None else [[], []], tc, Rk, tk)   # ohne Kopfpose keine Messung (nur Halten)
                 frisch = [out[s] is not None and tr.gueltig[s] >= tc - 1e-9 for s in (0, 1)]   # neue Messung (nicht nur gehalten)
@@ -321,13 +347,15 @@ def main(argv=None):
                         war = kal[s].bereit
                         if cp[s][2]: kal[s].lerne(cp[s][0], cp[s][1], out[s], now=tc, auto=einst["modus"] == "haende")
                         if kal[s].bereit and not war: print(f"Kopplung {s} aktiv (Versatz {np.linalg.norm(kal[s].pm) * 100:.1f} cm)", flush=True)
+                    vr = VORRANG if vorrang_s[s].update(None if cp[s] is None else cp[s][1], out[s]["pos"] if frisch_k[s] and out[s] is not None else None, tc) else 0
+                    if bool(vr) != vr_alt[s]: vr_alt[s] = bool(vr); print(f"Handrolle {'links' if s == 0 else 'rechts'}: {'Kamerahand (Controller liegt woanders)' if vr else 'Controller'}", flush=True)
                     g_an = griff[s].update(None if cp[s] is None else cp[s][1], frisch_k[s], tc)
                     if cp[s] is not None and kal[s].bereit:
-                        hf = (ctrl_idx[s] + 1) | (1 << 8) | var             # Treiber setzt Pose = Controller * Versatz (geringe Latenz)
+                        hf = (ctrl_idx[s] + 1) | (1 << 8) | var | vr             # Treiber setzt Pose = Controller * Versatz (geringe Latenz)
                         teile.append(blob(out[s], hf, (kal[s].pm, kal[s].qm))); gekoppelt = True
                     elif g_an:                                          # Controller in der Hand, Kamera sieht die Hand nicht: Griffhaltung
-                        teile.append(blob(griff[s].o, (ctrl_idx[s] + 1) | (1 << 8) | (handposen.GREIFEN << 16), (griff[s].pm, griff[s].qm))); gekoppelt = True
-                    else: teile.append(blob(out[s], var))
+                        teile.append(blob(griff[s].o, (ctrl_idx[s] + 1) | (1 << 8) | (handposen.GREIFEN << 16) | vr, (griff[s].pm, griff[s].qm))); gekoppelt = True
+                    else: teile.append(blob(out[s], var | vr))
                 fl = flags_von(einst) | (1 if gekoppelt else 0)
                 mitschnitt.append((tc, found, [None if o is None else (o["pos"].copy(), o["quat"].copy()) for o in out],
                                    None if kp is None else (Rk.copy(), tk.copy()), [None if c is None else (c[0].copy(), c[1].copy()) for c in cp]))

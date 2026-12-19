@@ -40,7 +40,8 @@ bool finite3(const float *v, int n) { for (int i = 0; i < n; ++i) if (!std::isfi
 // geglaetteter Geschwindigkeit; die angezeigte Lage folgt der Vorhersage weich (Zeitkonstante TAU_S) und laeuft mit der Geschwindigkeit
 // mit -> keine Treppen bei 30 Hz Kamera, kaum Verzoegerung. In Bildluecken (Bewegungsunschaerfe) gleitet die Hand hoechstens VORAUS_MAX_S weiter.
 constexpr double VORAUS_MAX_S = 0.12;
-constexpr double TAU_S = 0.025;
+constexpr double TAU_S = 0.040;            // Nachtest 2026-12-19 (Mitschnitt nachgerechnet): 25 -> 40 ms = 20-40 % weniger Ruckeln bei gleichem Lagefehler
+constexpr double SPRUNG_V = 5.0, SPRUNG_M = 0.08;   // schneller und weiter = Versetzen (Wiedereintritt, Seitentausch), keine Bewegung
 constexpr double SKEL_TAU_S = 0.030;      // Nachfuehrzeit der Fingerknochen (Skelett) je Frame
 constexpr double HALTE_S = 0.4;           // so lange bleibt die letzte Lage sichtbar (Rand: kurz verloren -> nicht verschwinden)
 bool normalize(Quat &q);
@@ -236,6 +237,11 @@ class HandDevice : public ITrackedDeviceServerDriver {
         }
       }
       if (!ctrl && feed->version >= 3 && !((feed->flags & 1u) && (h.hflags & 0x100u))) m_ctrlT = -1.0;   // Dienst meldet: kein Controller-Modus
+      // Handrolle: liegt der echte Controller woanders (Dienst: hflags Bit 9), bekommt die Kamerahand Vorrang, sonst der Controller.
+      { const bool vr = feed->version >= 3 && frisch && h.valid == 1 && (h.hflags & 0x200u) != 0;
+        if (vr != m_vorrang) {
+          m_vorrang = vr; VRProperties()->SetInt32Property(m_container, Prop_ControllerHandSelectionPriority_Int32, vr ? 1000 : -100);
+          logf_("psvr2hands: %s Handrolle %s", m_serial.c_str(), vr ? "Vorrang" : "Controller zuerst"); } }
       if (h.valid == 1 && frisch) m_gemeldetT = now;   // Dienst meldet die Hand weiter (auch nur gehalten): nicht ausblenden
       if (h.valid != 1) { m_cur.ok = false; releaseInput(); }
       else if (ctrl) { if (frisch) pushInput(h); }
@@ -257,7 +263,10 @@ class HandDevice : public ITrackedDeviceServerDriver {
             m_prev = m_cur; double d = s.t - m_cur.t;
             Vec3 v{(s.p.x - m_cur.p.x) / d, (s.p.y - m_cur.p.y) / d, (s.p.z - m_cur.p.z) / d};
             Quat c{-m_cur.q.x, -m_cur.q.y, -m_cur.q.z, m_cur.q.w}; Vec3 w = qlog(qmul(s.q, c)); w = {w.x / d, w.y / d, w.z / d};
-            if (std::isfinite(v.x + v.y + v.z + w.x + w.y + w.z)) {
+            const double vb = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+            if (vb > SPRUNG_V && vb * d > SPRUNG_M) {   // Nachtest 2026-12-19: Haengelage -> echte Hand wurde als 13 m/s weitergerechnet, Hand schoss ~30 cm uebers Ziel
+              m_prev.ok = false; m_vf = {0, 0, 0}; m_wf = {0, 0, 0}; m_vel = {0, 0, 0};
+            } else if (std::isfinite(v.x + v.y + v.z + w.x + w.y + w.z)) {
               m_vf = {0.5 * m_vf.x + 0.5 * v.x, 0.5 * m_vf.y + 0.5 * v.y, 0.5 * m_vf.z + 0.5 * v.z};
               m_wf = {0.5 * m_wf.x + 0.5 * w.x, 0.5 * m_wf.y + 0.5 * w.y, 0.5 * m_wf.z + 0.5 * w.z};
             }
@@ -404,7 +413,7 @@ private:
   DriverPose_t m_pose{};
   struct Samp { double t = 0; Vec3 p{0, 0, 0}; Quat q{0, 0, 0, 1}; bool ok = false; };
   Samp m_cur, m_prev; double m_lat = -1.0; Vec3 m_vf{0, 0, 0}, m_wf{0, 0, 0}, m_dp{0, 0, 0}; Quat m_dq{0, 0, 0, 1}; double m_dispT = -1.0; Vec3 m_vel{0, 0, 0}; uint32_t m_lastSeq = 0; float m_lastPos[3] = {0, 0, 0}, m_lastQuat[4] = {0, 0, 0, 0};
-  int m_stil = 0, m_var = 0; double m_varT = -1.0; bool m_inputAktiv = false; double m_inputT = -1.0;
+  int m_stil = 0, m_var = 0; double m_varT = -1.0; bool m_inputAktiv = false, m_vorrang = false; double m_inputT = -1.0;
   uint32_t m_otherId = k_unTrackedDeviceIndexInvalid, m_klasseIdx = k_unTrackedDeviceIndexInvalid; bool m_klasseOk = false;
   uint32_t m_ctrlIdx = k_unTrackedDeviceIndexInvalid; double m_ctrlT = -1.0, m_gemeldetT = -1.0; Vec3 m_offP{0, 0, 0}; Quat m_offQ{0, 0, 0, 1};
 };
