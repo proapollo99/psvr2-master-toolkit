@@ -286,6 +286,11 @@ class Tracker:
         Alles Weitere (Filter, Spuren, Ausgabe) laeuft im Treiberraum. -> [links, rechts] (dict oder None)"""
         R = np.eye(3) if R is None else np.asarray(R); t = np.zeros(3) if t is None else np.asarray(t)
         cand = sorted(((r[1], i, j, r[0]) for i, (_, a) in enumerate(found[0]) for j, (_, b) in enumerate(found[1]) if (r := stereo(a, b))), key=lambda c: c[0])
+        if len(cand) > 1:
+            # Geisterhand (Live-Test 2026-12-19, 107 von 2219 Bildern): linke Hand im einen und rechte im anderen Auge ergaben den kleinsten
+            # Strahlabstand, 12-20 cm vor dem Gesicht, und blockierten beide echten Paare. Erst moeglichst viele Paare, dann kleinster Abstand.
+            zwei = [(a[0] + b[0], a, b) for n, a in enumerate(cand) for b in cand[n + 1:] if a[1] != b[1] and a[2] != b[2]]
+            if zwei: _, a, b = min(zwei, key=lambda z: z[0]); cand = [a, b]
         used = [set(), set()]; paare = []; px_paar = []
         for gap, i, j, P in cand:
             if i in used[0] or j in used[1] or len(paare) == 2: continue
