@@ -54,6 +54,9 @@ public sealed class MeasurePage : PageBase
         Add(HistoryCard());
     }
 
+    /// <summary>Messung von außen starten (z. B. Seite „Spiele“).</summary>
+    public Task StartNow(bool optimal) => _cts == null ? Start(optimal) : Task.CompletedTask;
+
     async Task Start(bool optimal)
     {
         if (!SteamVr.Running)
