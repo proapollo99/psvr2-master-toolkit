@@ -29,11 +29,24 @@ public sealed class OverviewPage : PageBase
         tiles.Children.Add(Ui.Metric("Auflösung", gs.HasValue ? $"{pct} %" : "automatisch",
             gs.HasValue ? $"{hmd.EyeRes(gs.Value)} pro Auge · nativ {nat} %" : "SteamVR wählt selbst",
             !gs.HasValue || Math.Abs(pct - nat) > 5 ? Level.Warn : Level.Ok));
-        tiles.Children.Add(Ui.Metric("Motion Smoothing", ms ? "AN" : "AUS", ms ? "Zwischenbilder möglich" : "nur echte Frames"));
+        tiles.Children.Add(Ui.Metric("Motion Smoothing", ms ? "AN" : "AUS", ms ? "Zwischenbilder möglich" : "nur echte Frames", ms ? Level.Bad : Level.Ok));
         tiles.Children.Add(Ui.Metric("SteamVR", broken ? "hängt" : run ? "läuft" : "beendet",
             broken ? "unter System neu starten" : run ? "Änderungen live" : "Änderungen in Datei",
             broken ? Level.Bad : run ? Level.Ok : Level.Info));
         Add(tiles);
+
+        // ---- Wichtigste Einstellungen auf einen Blick (grün = gut, rot = ändern)
+        var key = new StackPanel();
+        key.Children.Add(Ui.Status(ms ? Level.Bad : Level.Ok, ms ? "Motion Smoothing: an" : "Motion Smoothing: aus"));
+        key.Children.Add(Ui.Status(VrConfig.Bool(sv, "enablePerAppFPS") == true ? Level.Ok : Level.Info, "Bildrate pro Spiel: " + (VrConfig.Bool(sv, "enablePerAppFPS") == true ? "erlaubt" : "aus")));
+        int zf = (int)Math.Round(VrConfig.Num(VrConfig.Section(cfg, "playstation_vr2_ex"), "toolsPoseSmoothing") ?? 0);
+        key.Children.Add(Ui.Status(Level.Info, "Zitterfilter: " + (zf < 1 ? "aus" : zf + " %")));
+        bool xr = Foveated.XrLayerOn; int xrn = Foveated.XrAllowed().Count, vrn = Foveated.KnownOpenVrGames().Count;
+        key.Children.Add(Ui.Status(xrn + vrn > 0 ? Level.Ok : Level.Info, $"Foveated Rendering: {(xr ? "OpenXR-Layer an" : "OpenXR-Layer aus")}, {xrn} OpenXR- und {vrn} OpenVR-Spiel(e) aktiv"));
+        int own = cfg.Count(kv => VrConfig.IsGameKey(kv.Key) && kv.Value is System.Text.Json.Nodes.JsonObject o && (o.ContainsKey("preferredRefreshRate") || o.ContainsKey("resolutionScale") || o.ContainsKey("motionSmoothingOverride")));
+        key.Children.Add(Ui.Status(Level.Info, $"Spiele mit eigenen Einstellungen: {own}"));
+        foreach (var c in WindowsTweaks.Checks()) key.Children.Add(Ui.Status(c.Ok ? Level.Ok : Level.Bad, c.Text));
+        Add(Ui.Card("Wichtigste Einstellungen", key));
 
         var hw = new StackPanel();
         var cpu = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "") as string;
@@ -43,7 +56,7 @@ public sealed class OverviewPage : PageBase
         Add(Ui.Card("Hardware", hw));
 
         var rec = new StackPanel();
-        if (ms) rec.Children.Add(Ui.Status(Level.Warn, "Motion Smoothing ist an – verpasste Frames werden durch berechnete Zwischenbilder ersetzt."));
+        if (ms) rec.Children.Add(Ui.Status(Level.Bad, "Motion Smoothing ist an – verpasste Frames werden durch berechnete Zwischenbilder ersetzt."));
         if (!gs.HasValue || Math.Abs(pct - nat) > 5) rec.Children.Add(Ui.Status(Level.Warn, $"Auflösung ist nicht Display-nativ ({nat} %)."));
         if (!WindowsTweaks.AllOptimal) rec.Children.Add(Ui.Status(Level.Warn, "Windows-Bremsen aktiv (Game DVR, USB-Energiesparen oder Spielmodus)."));
         var tks = AppSettings.Current.ToolkitGuardAuto ? ToolkitGuard.Check() : null;

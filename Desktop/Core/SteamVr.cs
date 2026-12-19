@@ -128,11 +128,13 @@ public static class SteamVr
     }
 
     // ---------------------------------------------------------------- Spielnamen
-    static Dictionary<string, string> _names;
+    static Dictionary<string, string> _names, _dirs;
+    /// <summary>Installationsordner eines Steam-Spiels (appid) oder null.</summary>
+    public static string InstallDir(string appId) { SteamAppNames(); return _dirs.TryGetValue(appId, out var d) && Directory.Exists(d) ? d : null; }
     public static Dictionary<string, string> SteamAppNames()
     {
         if (_names != null) return _names;
-        var names = new Dictionary<string, string>();
+        var names = new Dictionary<string, string>(); _dirs = new Dictionary<string, string>();
         var libs = new List<string> { Path.Combine(SteamPath, "steamapps") };
         foreach (var vdf in new[] { Path.Combine(SteamPath, @"steamapps\libraryfolders.vdf"), Path.Combine(SteamPath, @"config\libraryfolders.vdf") })
         {
@@ -149,7 +151,9 @@ public static class SteamVr
                 string t;
                 try { t = File.ReadAllText(f); } catch (IOException) { continue; } catch (UnauthorizedAccessException) { continue; }
                 var id = Regex.Match(t, "\"appid\"\\s+\"(\\d+)\""); var nm = Regex.Match(t, "\"name\"\\s+\"([^\"]+)\"");
+                var di = Regex.Match(t, "\"installdir\"\\s+\"([^\"]+)\"");
                 if (id.Success && nm.Success) names[id.Groups[1].Value] = nm.Groups[1].Value;
+                if (id.Success && di.Success) _dirs[id.Groups[1].Value] = Path.Combine(lib, "common", di.Groups[1].Value);
             }
         }
         return _names = names;

@@ -14,6 +14,7 @@ public sealed class GamesPage : PageBase
     public override string Icon => "";
 
     bool _showAll;
+    readonly Dictionary<string, Foveated.GameApi> _api = new();
     static readonly string[] OwnKeys = { "preferredRefreshRate", "resolutionScale", "motionSmoothingOverride", "framesToThrottle", "additionalFramesToPredict" };
 
     void Set(string key, string reason, Action<JsonObject> mutate) => _ = Ui.Guard(async () =>
@@ -54,6 +55,22 @@ public sealed class GamesPage : PageBase
         if (shown == 0) Add(Ui.Card("Keine Spiele", Ui.Status(Level.Info, "Noch kein Spiel mit eigenen Einstellungen oder Messung. Schalter oben zeigt alle Einträge.")));
     }
 
+    /// <summary>Erkennt OpenVR/OpenXR im Spielordner und bietet Foveated Rendering pro Spiel als Schalter an.</summary>
+    UIElement FoveatedRow(string key)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(key, @"^steam\.app\.(\d+)$");
+        var dir = m.Success ? SteamVr.InstallDir(m.Groups[1].Value) : null;
+        if (dir == null) return Ui.Row("Foveated Rendering", new TextBlock { Text = "Spielordner unbekannt", Style = Ui.S("MutedText") });
+        if (!_api.TryGetValue(key, out var api)) _api[key] = api = Foveated.Detect(dir);   // Ordner-Scan nur einmal pro Seite
+        if (!api.Known) return Ui.Row("Foveated Rendering", new TextBlock { Text = "weder OpenVR noch OpenXR erkannt", Style = Ui.S("MutedText") });
+        bool on = Foveated.IsOnForGame(dir, api);
+        return Ui.Row("Foveated Rendering", Ui.Switch(on ? "an" : "aus", on, v => _ = Ui.Guard(async () =>
+        {
+            try { await Task.Run(() => Foveated.SetForGame(dir, api, v)); }
+            finally { Refresh(); }
+        })), $"Erkannt: {api.Text}. Wirkt beim nächsten Spielstart; bei Anti-Cheat wird abgelehnt.");
+    }
+
     UIElement GameCard(string key, JsonObject s, string name, MeasureResult last, int gHz, int gPct, bool perApp)
     {
         int hz = (int)(VrConfig.Num(s, "preferredRefreshRate") ?? 0);
@@ -72,6 +89,7 @@ public sealed class GamesPage : PageBase
         sp.Children.Add(Ui.Row("Motion Smoothing", Ui.Segments("ms" + key, new (string, object)[] { ("wie global", 0), ("aus", 2), ("an", 1) }, sm == 3 ? 1 : sm, v =>
             Set(key, $"spiel-ms-{v}", x => { if ((int)v == 0) x.Remove("motionSmoothingOverride"); else x["motionSmoothingOverride"] = (int)v; }))));
 
+        sp.Children.Add(FoveatedRow(key));
         if (last != null)
         {
             DateTime.TryParse(last.Zeit, out var t);

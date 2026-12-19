@@ -218,3 +218,24 @@ public sealed class BackupAndConfigTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_dir, "FramePacer.log")));
     }
 }
+
+public class GameApiDetectTests
+{
+    [Fact]
+    public void Detect_findet_OpenVR_OpenXR_und_Hauptexe()
+    {
+        var d = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            File.WriteAllBytes(Path.Combine(d, "game.exe"), new byte[100]);
+            File.WriteAllBytes(Path.Combine(d, "UnityCrashHandler64.exe"), new byte[500]);
+            File.WriteAllBytes(Path.Combine(d, "openxr_loader.dll"), new byte[1]);
+            var a = FramePacer.Core.Foveated.Detect(d);
+            Assert.True(a.OpenXr); Assert.False(a.OpenVr);
+            Assert.Equal("game.exe", Path.GetFileName(a.Exe));
+            Assert.Equal("OpenXR", a.Text);
+            Assert.False(FramePacer.Core.Foveated.Detect(Path.Combine(d, "fehlt")).Known);
+        }
+        finally { Directory.Delete(d, true); }
+    }
+}
