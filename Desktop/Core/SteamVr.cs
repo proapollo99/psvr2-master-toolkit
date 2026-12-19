@@ -131,6 +131,8 @@ public static class SteamVr
     static Dictionary<string, string> _names, _dirs;
     /// <summary>Installationsordner eines Steam-Spiels (appid) oder null.</summary>
     public static string InstallDir(string appId) { SteamAppNames(); return _dirs.TryGetValue(appId, out var d) && Directory.Exists(d) ? d : null; }
+    /// <summary>Installationsordner aller Steam-Spiele.</summary>
+    public static List<string> InstallDirs() { SteamAppNames(); return _dirs.Values.Where(Directory.Exists).ToList(); }
     public static Dictionary<string, string> SteamAppNames()
     {
         if (_names != null) return _names;

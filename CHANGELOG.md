@@ -2,6 +2,12 @@
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
 
+## [2.2.0] – 2026-12-19
+### Hinzugefügt
+- Übersicht: Karte „Wichtigste Einstellungen“; Motion Smoothing grün (aus) / rot (an).
+- Spiele: OpenVR/OpenXR-Erkennung (auch außerhalb von Steam) und Foveated Rendering pro Spiel als Schalter.
+- System: alle Windows-Einstellungen mit Rot/Grün und einem Knopf (zusätzlich Energieplan, PCIe-Energiesparen, Ruhezustand).
+
 ## [2.1.0] – 2026-12-12
 ### Hinzugefügt
 - Mixed Reality als **Versuch** (experimentell): Kamerabild in gewählten Bereichen einblenden, OpenXR-Layer aus `mr-demo`.

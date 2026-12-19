@@ -16,6 +16,9 @@ public sealed class AppSettings
     public bool TestVoice { get; set; } = true;
     public bool TestOverlay { get; set; } = true;
 
+    /// <summary>Spiele-Seite: selbst gewählte Programmdatei je SteamVR-Eintrag (falls nicht automatisch gefunden).</summary>
+    public Dictionary<string, string> GameExes { get; set; } = new();
+
     static string File => Paths.SettingsFile;
     static AppSettings _current;
     public static AppSettings Current => _current ??= Load();

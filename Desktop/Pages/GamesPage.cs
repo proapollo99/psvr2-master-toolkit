@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+﻿using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using FramePacer.App.Controls;
@@ -14,7 +14,7 @@ public sealed class GamesPage : PageBase
     public override string Icon => "";
 
     bool _showAll;
-    readonly Dictionary<string, Foveated.GameApi> _api = new();
+    readonly Dictionary<string, Task<(string Dir, Foveated.GameApi Api, List<string> AntiCheat)>> _api = new();
     static readonly string[] OwnKeys = { "preferredRefreshRate", "resolutionScale", "motionSmoothingOverride", "framesToThrottle", "additionalFramesToPredict" };
 
     void Set(string key, string reason, Action<JsonObject> mutate) => _ = Ui.Guard(async () =>
@@ -58,17 +58,56 @@ public sealed class GamesPage : PageBase
     /// <summary>Erkennt OpenVR/OpenXR im Spielordner und bietet Foveated Rendering pro Spiel als Schalter an.</summary>
     UIElement FoveatedRow(string key)
     {
-        var m = System.Text.RegularExpressions.Regex.Match(key, @"^steam\.app\.(\d+)$");
-        var dir = m.Success ? SteamVr.InstallDir(m.Groups[1].Value) : null;
-        if (dir == null) return Ui.Row("Foveated Rendering", new TextBlock { Text = "Spielordner unbekannt", Style = Ui.S("MutedText") });
-        if (!_api.TryGetValue(key, out var api)) _api[key] = api = Foveated.Detect(dir);   // Ordner-Scan nur einmal pro Seite
-        if (!api.Known) return Ui.Row("Foveated Rendering", new TextBlock { Text = "weder OpenVR noch OpenXR erkannt", Style = Ui.S("MutedText") });
-        bool on = Foveated.IsOnForGame(dir, api);
+        if (!_api.TryGetValue(key, out var scan))
+        {
+            // Ordner-Suche nur einmal und ohne die Oberfläche anzuhalten; Steam-Daten vorher im Oberflächen-Thread lesen
+            var m = System.Text.RegularExpressions.Regex.Match(key, @"^steam\.app\.(\d+)$");
+            var steamDir = m.Success ? SteamVr.InstallDir(m.Groups[1].Value) : null;
+            var all = SteamVr.InstallDirs();
+            AppSettings.Current.GameExes.TryGetValue(key, out var chosen);
+            _api[key] = scan = Task.Run(() => Scan(key, steamDir, all, chosen));
+            scan.ContinueWith(_ => Dispatcher.BeginInvoke(Refresh), TaskScheduler.Default);
+        }
+        if (!scan.IsCompleted) return Ui.Row("Foveated Rendering", Muted("wird geprüft …"));
+        if (scan.IsFaulted) return Ui.Row("Foveated Rendering", Muted("Spielordner nicht lesbar"));
+        var (dir, api, antiCheat) = scan.Result;
+        if (dir == null || !api.Known)
+        {
+            var row = new StackPanel();
+            row.Children.Add(Muted(dir == null ? "Spiel nicht gefunden" : "weder OpenVR noch OpenXR erkannt"));
+            row.Children.Add(Ui.Buttons(Ui.Btn("Programm wählen …", (_, _) => ChooseExe(key))));
+            return Ui.Row("Foveated Rendering", row);
+        }
+        bool on = Foveated.IsOnForGame(api);
+        if (!on && antiCheat.Count > 0) return Ui.Row("Foveated Rendering", Muted($"gesperrt – Anti-Cheat ({antiCheat[0]}), sonst droht eine Kontosperre"));
         return Ui.Row("Foveated Rendering", Ui.Switch(on ? "an" : "aus", on, v => _ = Ui.Guard(async () =>
         {
             try { await Task.Run(() => Foveated.SetForGame(dir, api, v)); }
             finally { Refresh(); }
-        })), $"Erkannt: {api.Text}. Wirkt beim nächsten Spielstart; bei Anti-Cheat wird abgelehnt.");
+        })), $"Erkannt: {api.Text} · {dir}. Wirkt beim nächsten Spielstart; bei Anti-Cheat wird abgelehnt.");
+    }
+
+    static TextBlock Muted(string text) => new() { Text = text, Style = Ui.S("MutedText") };
+
+    static (string Dir, Foveated.GameApi Api, List<string> AntiCheat) Scan(string key, string steamDir, List<string> steamDirs, string chosen)
+    {
+        var parsed = GameLocator.ParseKey(key);
+        var exe = chosen != null && System.IO.File.Exists(chosen) ? chosen
+                : parsed is { } p ? GameLocator.Find(p.Exe, steamDirs) : null;
+        var dir = exe != null ? GameLocator.GameDir(exe) : steamDir;
+        var api = Foveated.Detect(dir);
+        if (exe != null) api = api with { Exe = exe, OpenXr = api.OpenXr || parsed is { OpenXr: true } };
+        return (dir, api, dir == null ? new() : Foveated.FindAntiCheat(dir));
+    }
+
+    void ChooseExe(string key)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Programmdatei des Spiels wählen", Filter = "Programme (*.exe)|*.exe" };
+        if (dlg.ShowDialog() != true) return;
+        AppSettings.Current.GameExes[key] = dlg.FileName;
+        AppSettings.Current.Save();
+        _api.Remove(key);
+        Refresh();
     }
 
     UIElement GameCard(string key, JsonObject s, string name, MeasureResult last, int gHz, int gPct, bool perApp)
