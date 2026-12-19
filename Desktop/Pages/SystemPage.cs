@@ -23,6 +23,7 @@ public sealed class SystemPage : PageBase
         foreach (var c in WindowsTweaks.Checks()) w.Children.Add(Ui.Status(c.Ok ? Level.Ok : Level.Bad, c.Text));   // grün = optimal, rot = ändern
         w.Children.Add(Ui.Buttons(Ui.Btn(WindowsTweaks.AllOptimal ? "Alles optimal ✓" : "Alles auf einmal optimal setzen", (_, _) => Do(WindowsTweaks.ApplyOptimal), !WindowsTweaks.AllOptimal,
             "Energieplan Höchstleistung, Game DVR aus, Spielmodus an, USB-/PCIe-Energiesparen aus, kein Schlafmodus am Netz – vorher gesichert")));
+        ((FrameworkElement)w.Children[^1]).Margin = new Thickness(0, 0, 0, 12);
         w.Children.Add(Ui.Row("Game DVR / Hintergrundaufnahme", Ui.Switch(WindowsTweaks.GameDvrOff ? "aus" : "an – kostet Leistung", WindowsTweaks.GameDvrOff, off => Do(() => { Backups.Create("windows"); WindowsTweaks.SetGameDvr(off); AppLog.Ok($"Game DVR {(off ? "aus" : "an")}."); })),
             "Xbox-Aufnahme im Hintergrund – sollte für VR aus sein."));
         w.Children.Add(Ui.Row("Spielmodus", Ui.Switch(WindowsTweaks.GameModeOn ? "an" : "aus", WindowsTweaks.GameModeOn, on => Do(() => { Backups.Create("windows"); WindowsTweaks.SetGameMode(on); AppLog.Ok($"Spielmodus {(on ? "an" : "aus")}."); })),

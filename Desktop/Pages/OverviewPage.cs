@@ -42,7 +42,7 @@ public sealed class OverviewPage : PageBase
         int zf = (int)Math.Round(VrConfig.Num(VrConfig.Section(cfg, "playstation_vr2_ex"), "toolsPoseSmoothing") ?? 0);
         key.Children.Add(Ui.Status(Level.Info, "Zitterfilter: " + (zf < 1 ? "aus" : zf + " %")));
         bool xr = Foveated.XrLayerOn; int xrn = Foveated.XrAllowed().Count, vrn = Foveated.KnownOpenVrGames().Count;
-        key.Children.Add(Ui.Status(xrn + vrn > 0 ? Level.Ok : Level.Info, $"Foveated Rendering: {(xr ? "OpenXR-Layer an" : "OpenXR-Layer aus")}, {xrn} OpenXR- und {vrn} OpenVR-Spiel(e) aktiv"));
+        key.Children.Add(Ui.Status(xrn > 0 && !xr ? Level.Warn : xrn + vrn > 0 ? Level.Ok : Level.Info, $"Foveated Rendering: {(xr ? "OpenXR-Layer an" : "OpenXR-Layer aus")}, {xrn} OpenXR- und {vrn} OpenVR-Spiel(e) freigegeben"));
         int own = cfg.Count(kv => VrConfig.IsGameKey(kv.Key) && kv.Value is System.Text.Json.Nodes.JsonObject o && (o.ContainsKey("preferredRefreshRate") || o.ContainsKey("resolutionScale") || o.ContainsKey("motionSmoothingOverride")));
         key.Children.Add(Ui.Status(Level.Info, $"Spiele mit eigenen Einstellungen: {own}"));
         foreach (var c in WindowsTweaks.Checks()) key.Children.Add(Ui.Status(c.Ok ? Level.Ok : Level.Bad, c.Text));
@@ -58,7 +58,7 @@ public sealed class OverviewPage : PageBase
         var rec = new StackPanel();
         if (ms) rec.Children.Add(Ui.Status(Level.Bad, "Motion Smoothing ist an – verpasste Frames werden durch berechnete Zwischenbilder ersetzt."));
         if (!gs.HasValue || Math.Abs(pct - nat) > 5) rec.Children.Add(Ui.Status(Level.Warn, $"Auflösung ist nicht Display-nativ ({nat} %)."));
-        if (!WindowsTweaks.AllOptimal) rec.Children.Add(Ui.Status(Level.Warn, "Windows-Bremsen aktiv (Game DVR, USB-Energiesparen oder Spielmodus)."));
+        if (!WindowsTweaks.AllOptimal) rec.Children.Add(Ui.Status(Level.Warn, "Windows-Bremsen aktiv: " + string.Join(", ", WindowsTweaks.Checks().Where(c => !c.Ok).Select(c => c.Name)) + " → System → „Alles auf einmal optimal setzen“."));
         var tks = AppSettings.Current.ToolkitGuardAuto ? ToolkitGuard.Check() : null;
         if (tks != null && tks.Level is Level.Bad or Level.Warn) rec.Children.Add(Ui.Status(tks.Level, tks.Text + (tks.CanReinstall ? " → System → „Eigenbau wieder einsetzen“." : "")));
         if (broken) rec.Children.Add(Ui.Status(Level.Bad, "SteamVR-Verbindungsdienst ausgefallen – neue Spiele bekommen keine Verbindung."));

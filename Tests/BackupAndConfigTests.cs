@@ -230,6 +230,7 @@ public class GameApiDetectTests
             File.WriteAllBytes(Path.Combine(d, "game.exe"), new byte[100]);
             File.WriteAllBytes(Path.Combine(d, "UnityCrashHandler64.exe"), new byte[500]);
             File.WriteAllBytes(Path.Combine(d, "openxr_loader.dll"), new byte[1]);
+            File.WriteAllBytes(Path.Combine(d, "openvr_api64.dll"), new byte[1]);   // andere Datei: kein ersetzbares OpenVR
             var a = FramePacer.Core.Foveated.Detect(d);
             Assert.True(a.OpenXr); Assert.False(a.OpenVr);
             Assert.Equal("game.exe", Path.GetFileName(a.Exe));
@@ -238,4 +239,40 @@ public class GameApiDetectTests
         }
         finally { Directory.Delete(d, true); }
     }
+
+    [Fact]
+    public void Detect_ueberspringt_AntiCheat_Starter_aber_nicht_Namen_mit_eac()
+    {
+        var d = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            File.WriteAllBytes(Path.Combine(d, "Peacekeeper.exe"), new byte[100]);
+            File.WriteAllBytes(Path.Combine(d, "start_protected_game.exe"), new byte[500]);
+            File.WriteAllBytes(Path.Combine(d, "openvr_api.dll"), new byte[1]);
+            var a = FramePacer.Core.Foveated.Detect(d);
+            Assert.Equal("Peacekeeper.exe", Path.GetFileName(a.Exe));
+            Assert.True(a.OpenVr);
+            Assert.False(FramePacer.Core.Foveated.IsOnForGame(a));
+            File.WriteAllBytes(Path.Combine(d, "openvr_api_orig.dll"), new byte[1]);
+            Assert.True(FramePacer.Core.Foveated.IsOnForGame(a));
+        }
+        finally { Directory.Delete(d, true); }
+    }
+
+    [Theory]
+    [InlineData("system.generated.arizonasunshine2.exe", "arizonasunshine2.exe", false)]
+    [InlineData("system.generated.openxr.unity application.beat saber.exe", "beat saber.exe", true)]
+    [InlineData("system.generated.openxr.the7thguestvr.the7thguestvr-win64-shipping.exe", "the7thguestvr-win64-shipping.exe", true)]
+    public void ParseKey_liefert_Programmname_und_API(string key, string exe, bool xr)
+        => Assert.Equal((exe, xr), FramePacer.Core.GameLocator.ParseKey(key));
+
+    [Theory]
+    [InlineData(@"D:\Lib\steamapps\common\Spiel\bin\x.exe", @"D:\Lib\steamapps\common\Spiel")]
+    [InlineData(@"D:\Games\ACR\acr\Binaries\Win64\acr.exe", @"D:\Games\ACR")]
+    [InlineData(@"D:\Games\Beat Saber\Beat Saber.exe", @"D:\Games\Beat Saber")]
+    public void GameDir_findet_Spielwurzel(string exe, string dir)
+        => Assert.Equal(dir, FramePacer.Core.GameLocator.GameDir(exe));
+
+    [Fact]
+    public void ParseKey_ignoriert_SteamApps() => Assert.Null(FramePacer.Core.GameLocator.ParseKey("steam.app.620980"));
 }

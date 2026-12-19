@@ -39,24 +39,25 @@ public static class Foveated
     }
 
     // ---------------------------------------------------------------- API-Erkennung pro Spiel
-    public sealed record GameApi(bool OpenVr, bool OpenXr, string Exe)
+    public sealed record GameApi(bool OpenVr, bool OpenXr, string Exe, IReadOnlyList<string> OpenVrDirs)
     {
         public string Text => OpenVr && OpenXr ? "OpenVR + OpenXR" : OpenVr ? "OpenVR" : OpenXr ? "OpenXR" : "unbekannt";
         public bool Known => OpenVr || OpenXr;
     }
 
-    static readonly string[] SkipExe = { "crash", "unins", "setup", "redist", "vc_", "dxsetup", "vrwebhelper", "launcher", "eac", "easyanticheat", "beservice", "battleye" };
+    static readonly string[] SkipExe = { "crash", "unins", "setup", "redist", "vc_", "dxsetup", "vrwebhelper", "launcher", "eac_", "start_protected_game", "easyanticheat", "beservice", "battleye" };
 
-    /// <summary>OpenVR = openvr_api*.dll im Spielordner, OpenXR = openxr_loader*.dll. Exe = größte 64-Bit-Hauptdatei (Heuristik).</summary>
+    /// <summary>OpenVR = openvr_api.dll im Spielordner, OpenXR = openxr_loader*.dll. Exe = größte Programmdatei (Heuristik).</summary>
     public static GameApi Detect(string gameDir)
     {
-        if (string.IsNullOrEmpty(gameDir) || !Directory.Exists(gameDir)) return new(false, false, null);
+        if (string.IsNullOrEmpty(gameDir) || !Directory.Exists(gameDir)) return new(false, false, null, Array.Empty<string>());
         var o = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 4, IgnoreInaccessible = true };
-        bool vr = false, xr = false; string exe = null; long best = 0;
+        bool xr = false; string exe = null; long best = 0;
+        var vrDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in Directory.EnumerateFiles(gameDir, "*", o))
         {
             var n = Path.GetFileName(f).ToLowerInvariant();
-            if (n.StartsWith("openvr_api") && n.EndsWith(".dll")) vr = true;
+            if (n is "openvr_api.dll" or "openvr_api_orig.dll") vrDirs.Add(Path.GetDirectoryName(f));
             else if (n.StartsWith("openxr_loader") && n.EndsWith(".dll")) xr = true;
             else if (n.EndsWith(".exe") && !SkipExe.Any(n.Contains))
             {
@@ -64,13 +65,16 @@ public static class Foveated
                 if (len > best) { best = len; exe = f; }
             }
         }
-        return new(vr, xr, exe);
+        return new(vrDirs.Count > 0, xr, exe, vrDirs.ToList());
     }
 
     /// <summary>Foveated-Modul für alle erkannten APIs des Spiels an/aus (Anti-Cheat wird in den Einzelfunktionen geprüft).</summary>
     public static void SetForGame(string gameDir, GameApi api, bool on)
     {
         if (on && !Built) throw new InvalidOperationException("Foveated-Modul nicht gebaut (FoveatedModul\\build.cmd).");
+        // Ganzen Spielordner prüfen: die Exe liegt oft tiefer als der Anti-Cheat-Ordner
+        var ac = on ? FindAntiCheat(gameDir) : new();
+        if (ac.Count > 0) throw new InvalidOperationException($"Anti-Cheat gefunden ({string.Join(", ", ac)}) – abgelehnt, sonst droht eine Sperre.");
         if (api.OpenVr) { if (on) InstallOpenVr(gameDir); else UninstallOpenVr(gameDir); }
         if (api.OpenXr)
         {
@@ -79,9 +83,9 @@ public static class Foveated
         }
     }
 
-    public static bool IsOnForGame(string gameDir, GameApi api) =>
-        api.Known && (!api.OpenVr || FindOpenVrDirs(gameDir).Any(d => d.Installed))
-                  && (!api.OpenXr || (api.Exe != null && XrAllowed().Contains(Path.GetFileName(api.Exe), StringComparer.OrdinalIgnoreCase)));
+    public static bool IsOnForGame(GameApi api) =>
+        api.Known && (!api.OpenVr || api.OpenVrDirs.Any(d => File.Exists(Path.Combine(d, "openvr_api_orig.dll"))))
+                  && (!api.OpenXr || (api.Exe != null && XrLayerOn && XrAllowed().Contains(Path.GetFileName(api.Exe), StringComparer.OrdinalIgnoreCase)));
 
     // ---------------------------------------------------------------- OpenVR-Spiele
     public sealed record OpenVrDir(string Folder, bool Installed);
