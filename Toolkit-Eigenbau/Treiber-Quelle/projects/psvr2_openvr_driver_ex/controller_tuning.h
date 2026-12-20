@@ -22,7 +22,9 @@ struct TuningSettings {
 
   bool enhancedHaptics = true; // useEnhancedHaptics  aus = Sonys Original-Vibration
   int hapticTest = 0;          // toolsHapticTest     neuer Wert = beide Controller 1 s vibrieren
-  int jumpHoldMs = 0;          // toolsJumpHold       0..200  Sprungfilter: so lange wird ein Sprung ausgeglichen (0 = aus)
+  int ledExtra = 1;            // toolsLedExtra      -3..10  LED-Ringe je Phase so viele Teilschritte (~0,105 ms) laenger/kuerzer
+  bool poseLog = false;        // toolsPoseLog        Diagnose: rohe Posen als CSV in Steam\logs
+  int hapticStrength = 100;  // toolsHapticStrength 0..200  Vibrationsstaerke in %
   int hapticPitch = 100;     // toolsHapticPitch    25..150  Tonhoehe der erweiterten Haptik in % (<100 = tiefer)
 
   bool PoseNeutral() const { return poseSmoothing <= 0 && posePitchDeg == 0; }

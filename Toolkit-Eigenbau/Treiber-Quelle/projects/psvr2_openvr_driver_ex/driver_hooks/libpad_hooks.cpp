@@ -134,6 +134,9 @@ const int32_t k_broadPhasePeriod = 32;
 const int32_t k_bgPhasePeriod = 20;
 const int32_t k_stablePhasePeriod = 9;
 
+// Ein Teilschritt = ~105 us. Alle Phasen gleich verlaengert, damit die Mitten-Korrekturen (Differenzen) stimmen.
+static int32_t LedPeriod(int32_t period) { return period + ControllerTuning::Settings().ledExtra; }
+
 enum class CalibrationState {
   Idle = -1,
   Start,
@@ -206,13 +209,13 @@ void libpad_SetSyncLedCommandHook(LibpadTimeSync *timeSync, LibpadLedSync *ledSy
     // Use lower LED period time for better battery life.
     switch (ledCommand->payload.syncPhase.phase) {
     case LedPhase::PRESCAN:
-      ledCommand->payload.syncPhase.period = k_prescanPhasePeriod;
+      ledCommand->payload.syncPhase.period = LedPeriod(k_prescanPhasePeriod);
       break;
     case LedPhase::BROAD:
-      ledCommand->payload.syncPhase.period = k_broadPhasePeriod;
+      ledCommand->payload.syncPhase.period = LedPeriod(k_broadPhasePeriod);
       break;
     case LedPhase::BG:
-      ledCommand->payload.syncPhase.period = k_bgPhasePeriod;
+      ledCommand->payload.syncPhase.period = LedPeriod(k_bgPhasePeriod);
 
       if (ledSync->phase == LedPhase::STABLE) {
         // If we're going from STABLE to BG, do the reverse of what we did going from BG to STABLE
@@ -221,7 +224,7 @@ void libpad_SetSyncLedCommandHook(LibpadTimeSync *timeSync, LibpadLedSync *ledSy
 
       break;
     case LedPhase::STABLE:
-      ledCommand->payload.syncPhase.period = k_stablePhasePeriod;
+      ledCommand->payload.syncPhase.period = LedPeriod(k_stablePhasePeriod);
 
       // Ensure we correctly line up with the center due to the difference in period
       ledCommand->payload.syncPhase.offset = (ledSync->oneSubGridTime * (k_bgPhasePeriod - k_stablePhasePeriod));
@@ -332,7 +335,7 @@ void libpad_SetSyncLedBaseTimeHook(LibpadTimeSync *timeSync, LibpadLedSync *ledS
   if (ctx.state != CalibrationState::Idle && GetHostTimestamp() - ctx.syncStartTime > 300000) {
     // Force to PRESCAN phase while calibrating.
     ledSync->phase = PRESCAN;
-    ledSync->period = k_prescanPhasePeriod;
+    ledSync->period = LedPeriod(k_prescanPhasePeriod);
 
     int32_t fullWindow = (ledSync->oneSubGridTime * static_cast<int32_t>(ledSync->period)) + ledSync->camExposure;
 
@@ -477,7 +480,7 @@ void libpad_SetSyncLedBaseTimeHook(LibpadTimeSync *timeSync, LibpadLedSync *ledS
             LedCommand command = {};
             command.type = CommandType::SET_SYNC_PHASE;
             command.payload.syncPhase.phase = PRESCAN;
-            command.payload.syncPhase.period = k_prescanPhasePeriod;
+            command.payload.syncPhase.period = LedPeriod(k_prescanPhasePeriod);
             memset(command.payload.syncPhase.leds, 0xFF, sizeof(command.payload.syncPhase.leds));
 
             libpad_SetSyncLedCommand(controllerTimeSync, controllerLedSync, &command,
@@ -494,7 +497,7 @@ void libpad_SetSyncLedBaseTimeHook(LibpadTimeSync *timeSync, LibpadLedSync *ledS
         LedCommand command = {};
         command.type = CommandType::SET_SYNC_PHASE;
         command.payload.syncPhase.phase = PRESCAN;
-        command.payload.syncPhase.period = k_prescanPhasePeriod;
+        command.payload.syncPhase.period = LedPeriod(k_prescanPhasePeriod);
         memset(command.payload.syncPhase.leds, 0xFF, sizeof(command.payload.syncPhase.leds));
 
         libpad_SetSyncLedCommand(timeSync, ledSync, &command,
@@ -588,8 +591,12 @@ int32_t libpad_SendOutputReportHook(int32_t device, const uint8_t *buffer, uint1
       }
     }
     // Erweiterte Haptik aus: Sonys Paket unveraendert senden (Sonys Original-Vibration), live umschaltbar
-    if (!ControllerTuning::Settings().enhancedHaptics) {
-      return libpad_SendOutputReport(device, buffer, size);
+    // Vibrationsstaerke: Sony steuert ueber rumbleIntensity (beobachtet 4..20 von 255), da ist reichlich Luft nach oben
+    const auto tuning = ControllerTuning::Settings();
+    if (!tuning.enhancedHaptics) {
+      auto packet = *reinterpret_cast<const SenseControllerPCModePacket_t *>(buffer);
+      packet.settings.rumbleIntensity = static_cast<uint8_t>(std::min(255, (packet.settings.rumbleIntensity * tuning.hapticStrength + 99) / 100));
+      return libpad_SendOutputReport(device, reinterpret_cast<const uint8_t *>(&packet), size);
     }
   } catch (const std::runtime_error &) {
     // No controller with the given pad handle.

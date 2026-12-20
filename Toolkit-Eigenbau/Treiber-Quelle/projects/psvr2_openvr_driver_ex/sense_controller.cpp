@@ -152,6 +152,17 @@ void SenseController::SendToDevice() {
       if (this->hapticSamplesLeft == 0) {
         hapticPosition = hapticPosition > k_unSenseHalfSamplePosition ? 0 : k_unSenseHalfSamplePosition;
       }
+
+      // Vibrationsstaerke: unter 100 % die Samples daempfen, darueber Sonys Drosselung (meist 3 von 7) zuruecknehmen
+      const int strength = ControllerTuning::Settings().hapticStrength;
+      if (strength < 100) {
+        for (auto &sample : buffer.hapticPCM) {
+          sample = static_cast<uint8_t>(static_cast<int8_t>(static_cast<int8_t>(sample) * strength / 100));
+        }
+      } else {
+        const int reduction = buffer.settings.hapticsIntensityReduction;
+        buffer.settings.hapticsIntensityReduction = static_cast<uint8_t>(std::max(0, 8 - (8 - reduction) * strength / 100));
+      }
     }
 
     buffer.settings.timeStampMicrosecondsLastSend = static_cast<uint32_t>(GetHostTimestamp());

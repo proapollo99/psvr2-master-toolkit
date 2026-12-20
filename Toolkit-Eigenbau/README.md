@@ -13,8 +13,9 @@
 | Einstellung (`playstation_vr2_ex`) | Wirkung |
 |---|---|
 | `toolsPoseSmoothing`, `toolsPosePitchDeg` | Zitterfilter, Handwinkel |
-| `toolsJumpHold` (ms, 0 = aus) | Sprungfilter (`jump_filter.h`, Selbsttest `jump_filter_test.cpp`) |
+| `toolsLedExtra` (-3..10, Standard 1) | Leuchtdauer der LED-Ringe: Teilschritte zu ~0,105 ms relativ zum Toolkit; unter 0 Aussetzer-Risiko |
+| `toolsHapticStrength` (0..200 %) | Vibrationsstärke, live |
 | `useEnhancedHaptics` | aus = Sonys Original-Vibration, live umschaltbar |
 | `toolsHapticPitch`, `toolsHapticTest` | Tonhöhe, Testimpuls |
 
-Diagnosezeilen in `vrserver.txt`: `[LedDiag]` (sichtbare Kameras/LEDs je Sekunde), `[HaptikDiag]` (Sonys Vibrationspaket).
+Diagnosezeilen in `vrserver.txt`: `[LedDiag]` (sichtbare Kameras/LEDs je Sekunde), `[HaptikDiag]` (Sonys Vibrationspaket). Mit `toolsPoseLog` schreibt der Treiber die rohen Controller-Posen nach `Steam\logs\psvr2_pose_L.csv`/`_R.csv`.

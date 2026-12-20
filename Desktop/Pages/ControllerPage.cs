@@ -56,6 +56,7 @@ public sealed class ControllerPage : PageBase
         var ev = new StackPanel();
         ev.Children.Add(_events);
         if (_events.Children.Count == 0) _events.Children.Add(Ui.Status(Level.Info, "Noch keine Ereignisse."));
+        if (_tech != null && !busy) Add(TechCard());
         Add(Ui.Card("Ereignisse", ev, "Neueste oben. „Treiber“ = Meldung des PSVR2-Treibers, sonst live gemessen."));
 
         var bt = new StackPanel();
@@ -111,7 +112,9 @@ public sealed class ControllerPage : PageBase
             var test = new CameraZoneTest();
             test.Changed += pr => Dispatcher.BeginInvoke(() => ShowCamProgress(pr));
             test.Live += zones => Dispatcher.BeginInvoke(() => ShowCamLive(zones));
+            var since = DateTime.Now;
             _camResult = await test.Run(8, _camCts.Token);
+            await ReadTech(since);
             AppLog.Add(_camResult.Level, "Kamera-Test: " + _camResult.Verdict);
             foreach (var z in _camResult.Zones)
                 AppLog.Info($"Kamera-Test {z.Name}: {(z.Samples == 0 ? "keine Daten" : $"{Ui.N(z.TrackedPct, 1)} % getrackt, {z.Losses} Verluste, Unruhe {(double.IsNaN(z.JitterMm) ? "–" : Ui.N(z.JitterMm, 2) + " mm")}, {z.Seconds:F0} s")}");
@@ -161,6 +164,39 @@ public sealed class ControllerPage : PageBase
     }
     // ---------------------------------------------------------------- Tausch-Test (welcher Controller ist es?)
     const int SwapSecs = 60;
+    TechStats.Result _tech;
+
+    async Task ReadTech(DateTime from) => _tech = await Task.Run(() => TechStats.Read(from));
+
+    UIElement TechCard()
+    {
+        var sp = new StackPanel();
+        var tiles = new WrapPanel();
+        foreach (var (name, s) in new[] { ("Links", _tech.Left), ("Rechts", _tech.Right) })
+        {
+            if (s.Seconds == 0) { tiles.Children.Add(Ui.Metric(name, "–", "keine Treiberdaten", Level.Info)); continue; }
+            // Richtwerte: eigene Einschaetzung, keine Sony-Vorgabe
+            double two = s.CameraPct(2), none = 100 - s.CameraPct(1), rate = (double)s.Frames / s.Seconds;
+            static Level Rate(bool good, bool ok) => good ? Level.Ok : ok ? Level.Warn : Level.Bad;
+            tiles.Children.Add(Ui.Metric($"{name} · 2+ Kameras", $"{Ui.N(two, 1)} %", "gut ab 97 % · grenzwertig ab 85 %", Rate(two >= 97, two >= 85)));
+            tiles.Children.Add(Ui.Metric($"{name} · keine Kamera", $"{Ui.N(none, 1)} %", "gut unter 1 % · grenzwertig unter 5 %", Rate(none < 1, none < 5)));
+            tiles.Children.Add(Ui.Metric($"{name} · Leuchtpunkte", Ui.N(s.LedMean, 1), $"wenigstens {s.LedMin} · gut ab 12 · grenzwertig ab 6", Rate(s.LedMean >= 12, s.LedMean >= 6)));
+            tiles.Children.Add(Ui.Metric($"{name} · Tracking-Rate", $"{Ui.N(rate, 0)} /s", "soll 60 · grenzwertig ab 55", Rate(rate >= 59, rate >= 55)));
+        }
+        sp.Children.Add(tiles);
+        sp.Children.Add(Ui.Status(Level.Info, "Leuchtringe zuletzt: " + TechStats.PhaseText(_tech.Phase, _tech.Period) + " · 60 Blitze pro Sekunde"));
+        sp.Children.Add(Ui.Status(Level.Info, "Vergleich je Blitz – Sony original: Suchen 4,2–5,3 ms, Verfolgen 3,2 ms, Eingeschwungen 1,3 ms. Toolkit: 3,4 / 2,1 / 0,9 ms, dazu kommt der Wert des Reglers „Leuchtdauer der Ringe“."));
+        sp.Children.Add(Ui.Status(Level.Info, "Die Richtwerte sind unsere Einschätzung, keine Vorgabe von Sony. Kurze Ausreißer sind normal, etwa wenn die Hand hinter dem Körper ist."));
+        try
+        {
+            var x = VrConfig.Section(VrConfig.Read(), "playstation_vr2_ex");
+            int I(string k, int d) => (int)(VrConfig.Num(x, k) ?? d);
+            sp.Children.Add(Ui.Status(Level.Info, $"Einstellungen: Leuchtdauer {(I("toolsLedExtra", 1) >= 0 ? "+" : "")}{Ui.N(I("toolsLedExtra", 1) * 0.105, 2)} ms · Zitterfilter {I("toolsPoseSmoothing", 0)} · " +
+                $"Vibration {I("toolsHapticStrength", 100)} % · {(VrConfig.Bool(x, "useEnhancedHaptics") == false ? "Sony-Vibration" : $"erweiterte Haptik, Tonhöhe {I("toolsHapticPitch", 100)} %")}"));
+        }
+        catch (InvalidOperationException ex) { sp.Children.Add(Ui.Status(Level.Warn, ex.Message)); }
+        return Ui.Card("Technik-Übersicht zum letzten Test", sp, "Werte aus dem Protokoll des Eigenbau-Treibers während des Tests.");
+    }
     (Level level, string text, string counts)? _swapResult;
 
     UIElement SwapCard(bool busy)
@@ -200,8 +236,10 @@ public sealed class ControllerPage : PageBase
                 if (res.PausedSeconds > SwapSecs / 2) throw new InvalidOperationException("Die Brille war zu lange abgesetzt – Test bitte wiederholen.");
                 return res;
             }
+            var since = DateTime.Now;
             var a = await Phase("Durchgang 1 von 2", "Halte die Controller normal, links in der linken Hand. Bewege sie wie beim Spielen.");
             var b = await Phase("Jetzt tauschen", "Nimm den linken Controller in die rechte Hand und den rechten in die linke. Dann genauso bewegen.");
+            await ReadTech(since);
             Tell("Fertig", "Du kannst die Controller zurücktauschen.");
             await Task.Run(() => Speech.Wait());
             int l1 = SwapTest.Jumps(a.Events, "Links"), r1 = SwapTest.Jumps(a.Events, "Rechts");
@@ -231,6 +269,7 @@ public sealed class ControllerPage : PageBase
             chk.EventFound += e => Dispatcher.BeginInvoke(() => AddEvent(e));
             _status.Text = "Suche Controller ...";
             _result = await chk.Run(_secs, _cts.Token);
+            await ReadTech(DateTime.Now.AddSeconds(-_result.Seconds));
             _events.Children.Clear(); _eventCount = 0;
             foreach (var e in _result.Events) AddEvent(e);
             if (_result.Controllers.Count == 0) AppLog.Warn("Controller-Test: kein Controller gefunden – eingeschaltet und mit SteamVR verbunden?");

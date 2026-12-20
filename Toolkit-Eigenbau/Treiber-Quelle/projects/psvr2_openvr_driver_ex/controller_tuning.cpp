@@ -1,13 +1,13 @@
 #include "controller_tuning.h"
 
 #include "driver_host_proxy.h"
-#include "jump_filter.h"
 #include "hmd_math.h"
 #include "utils/driver_settings.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -42,8 +42,25 @@ struct PoseFilterState {
 };
 std::mutex g_poseMutex[2];
 std::mutex g_hapticMutex;
-JumpFilter g_jump[2]; // unter g_poseMutex
-Clock::time_point g_jumpTime[2];
+
+// Diagnose Positionsspruenge: was der Treiber je Pose liefert (hoechstens ~5 Minuten)
+void LogPose(int side, const vr::DriverPose_t &p) { // unter g_poseMutex[side]
+  static FILE *files[2] = {};
+  static int rows[2] = {};
+  if (rows[side] > 120000) return;
+  if (!files[side]) {
+    const char *path = side ? "C:\\Program Files (x86)\\Steam\\logs\\psvr2_pose_R.csv" : "C:\\Program Files (x86)\\Steam\\logs\\psvr2_pose_L.csv";
+    if (fopen_s(&files[side], path, "w") != 0 || !files[side]) {
+      rows[side] = 200000;
+      return;
+    }
+    fprintf(files[side], "us;timeOffset;result;valid;px;py;pz;vx;vy;vz\n");
+  }
+  const auto us = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count();
+  fprintf(files[side], "%lld;%.6f;%d;%d;%.5f;%.5f;%.5f;%.4f;%.4f;%.4f\n", static_cast<long long>(us), p.poseTimeOffset, static_cast<int>(p.result),
+          p.poseIsValid ? 1 : 0, p.vecPosition[0], p.vecPosition[1], p.vecPosition[2], p.vecVelocity[0], p.vecVelocity[1], p.vecVelocity[2]);
+  if (++rows[side] % 500 == 0) fflush(files[side]);
+}
 std::map<vr::PropertyContainerHandle_t, vr::VRInputComponentHandle_t> g_haptics;
 PoseFilterState g_pose[2];
 
@@ -84,9 +101,11 @@ TuningSettings ControllerTuning::Settings() {
     s.fingerGain = Clamp(DriverSettings::GetInt32("toolsFingerGain", 100), 25, 400);
     s.fingerTracking = DriverSettings::GetBool("toolsFingerTracking", true);
     s.hapticPitch = Clamp(DriverSettings::GetInt32("toolsHapticPitch", 100), 25, 150);
+    s.hapticStrength = Clamp(DriverSettings::GetInt32("toolsHapticStrength", 100), 0, 200);
     s.enhancedHaptics = DriverSettings::GetBool("useEnhancedHaptics", true);
     s.hapticTest = DriverSettings::GetInt32("toolsHapticTest", 0);
-    s.jumpHoldMs = Clamp(DriverSettings::GetInt32("toolsJumpHold", 0), 0, 200);
+    s.ledExtra = Clamp(DriverSettings::GetInt32("toolsLedExtra", 1), -3, 10); // unter -3 nie: Kameras sehen sonst zu wenig
+    s.poseLog = DriverSettings::GetBool("toolsPoseLog", false);
     g_settings = s;
   }
   return g_settings;
@@ -113,14 +132,7 @@ vr::DriverPose_t ControllerTuning::FilterPose(int side, const vr::DriverPose_t &
   std::lock_guard<std::mutex> lock(g_poseMutex[side]);
   PoseFilterState &st = g_pose[side];
 
-  // Sprungfilter vor dem Zitterfilter
-  if (s.jumpHoldMs <= 0 || !p.poseIsValid || p.result != vr::TrackingResult_Running_OK) {
-    g_jump[side].Reset();
-  } else {
-    const auto t = Clock::now();
-    g_jump[side].Apply(p.vecPosition, p.vecVelocity, std::chrono::duration<double>(t - g_jumpTime[side]).count(), s.jumpHoldMs / 1000.0);
-    g_jumpTime[side] = t;
-  }
+  if (s.poseLog) LogPose(side, p);
 
   if (s.poseSmoothing <= 0 || !p.poseIsValid || p.result != vr::TrackingResult_Running_OK) {
     st.init = false;

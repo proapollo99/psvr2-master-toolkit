@@ -178,13 +178,13 @@ public static class VrConfig
 
     static readonly object UpdateGate = new();
 
-    /// <summary>Ganzzahl sofort an das laufende SteamVR geben – ohne Sicherung, fuer Reglerbewegungen und Testimpulse.</summary>
-    public static void SetLive(string section, string key, int value)
+    /// <summary>Wert sofort an das laufende SteamVR geben (null = Eintrag entfernen) – ohne Sicherung, fuer Reglerbewegungen und Testimpulse.</summary>
+    public static void SetLive(string section, string key, JsonNode value)
     {
         lock (UpdateGate)
         {
             if (!VrLink.Acquire(out var err)) throw new InvalidOperationException("Keine Verbindung zu SteamVR: " + err);
-            try { ApplyLive(new Change(false, section, key, JsonValue.Create(value))); }
+            try { ApplyLive(new Change(value == null, section, key, value)); }
             finally { VrLink.Release(); }
         }
     }
