@@ -111,7 +111,7 @@ def lauf(sekunden, modus, aussehen="quest3", ctrl=True, ausfall=False, geste=Fal
             except Exception: pass
     th = threading.Thread(target=beobachte); th.start()
     lauf.ordner = d
-    try: dienst.main([str(sekunden), "--modus", modus, "--aussehen", aussehen, "--feed", TEST_FEED, *extra])
+    try: dienst.main([str(sekunden), "--modus", modus, "--aussehen", aussehen, "--feed", TEST_FEED, "--erkennung", "mediapipe", *extra])
     finally: dienst.openvr = ov
     th.join(); return letzte.get("f"), steuerung.lade()
 

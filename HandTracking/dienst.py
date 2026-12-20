@@ -1,5 +1,5 @@
 """Handtracking-Dienst: PSVR2-Kamerastream -> MediaPipe -> 3D -> Skelett -> Shared Memory fuer den SteamVR-Treiber.
-Aufruf: dienst.py [Sekunden (0 = bis Strg+C)] [--modus haende|controller] [--aussehen quest3|hell|dunkel|controller|unsichtbar] [--erkennung cpu|gpu]
+Aufruf: dienst.py [Sekunden (0 = bis Strg+C)] [--modus haende|controller] [--aussehen quest3|hell|dunkel|controller|unsichtbar] [--erkennung cpu|gpu|mediapipe]
 Modus/Aussehen stehen in einstellungen.json (umschalten auch mit modus.py oder Geste: links Daumen an kleinen Finger 1,5 s).
 Voraussetzung: SteamVR laeuft, Headset getragen."""
 import argparse, os, pickle, ctypes, mmap, struct, subprocess, sys, time, numpy as np, cv2, openvr, mediapipe as mp
@@ -194,20 +194,22 @@ def sichere(mitschnitt, ziel):
 def flags_von(e): return (1 if e["modus"] == "controller" else 0) | (steuerung.AUSSEHEN.index(e["aussehen"]) << 8)
 
 class AugeSicher:
-    """Grafikkarten-Erkennung mit Rueckfall: faellt DirectML aus (Treiber-Neustart, Spielabsturz), uebernimmt MediaPipe auf der CPU."""
-    def __init__(self, E, h): import auge_gpu; self.E, self.h = E, h; self.a = auge_gpu.AugeGPU(E, h); self.gpu = True
+    """ONNX-Erkennung (Prozessor oder Grafikkarte) mit Rueckfall: faellt sie aus, uebernimmt MediaPipe."""
+    def __init__(self, E, h, anbieter): import auge_gpu; self.E, self.h = E, h; self.a = auge_gpu.AugeGPU(E, h, anbieter); self.onnx = True
     def run(self, img, ts):
         try: return self.a.run(img, ts)
         except Exception as ex:
-            if not self.gpu: raise
-            print(f"Grafikkarten-Erkennung ausgefallen ({type(ex).__name__}: {ex}) -> CPU", flush=True); self.gpu = False; self.a = Auge(self.E, self.h); return self.a.run(img, ts)
+            if not self.onnx: raise
+            print(f"ONNX-Erkennung ausgefallen ({type(ex).__name__}: {ex}) -> MediaPipe", flush=True); self.onnx = False; self.a = Auge(self.E, self.h); return self.a.run(img, ts)
 
 def baue_augen(art, E, h):
-    if art == "gpu":
+    for was, anbieter in {"gpu": (("Grafikkarte", "DmlExecutionProvider"), ("Prozessor", "CPUExecutionProvider")), "cpu": (("Prozessor", "CPUExecutionProvider"),)}.get(art, ()):
         try:
             import auge_gpu
-            augen = [AugeSicher(E, h), AugeSicher(E, h)]; print("Erkennung: Grafikkarte, niedrige GPU-Prioritaet:", auge_gpu.gpu_vorrang_niedrig(), flush=True); return augen
-        except Exception as ex: print(f"Grafikkarten-Erkennung nicht verfuegbar ({type(ex).__name__}: {ex}) -> CPU", flush=True)
+            augen = [AugeSicher(E, h, anbieter), AugeSicher(E, h, anbieter)]
+            print("Erkennung:", was, "" if was == "Prozessor" else f"niedrige GPU-Prioritaet: {auge_gpu.gpu_vorrang_niedrig()}", flush=True); return augen
+        except Exception as ex: print(f"Erkennung {was} nicht verfuegbar ({type(ex).__name__}: {ex}) -> naechste", flush=True)
+    print("Erkennung: MediaPipe", flush=True)
     return [Auge(E, h), Auge(E, h)]
 
 def argumente(argv):
@@ -216,7 +218,7 @@ def argumente(argv):
     p.add_argument("--modus", choices=steuerung.MODI); p.add_argument("--aussehen", choices=steuerung.AUSSEHEN)
     p.add_argument("--aufzeichnen", action="store_true", help="Testaufzeichnung: Kamerabild mit Handpunkten + VR-Spiegel nach aufnahmen/")
     p.add_argument("--roh", action="store_true", help="mit --aufzeichnen: jedes 30. Kamerabild unbearbeitet als PNG (Kontrast-/Erkennungsvergleich; nach der Auswertung loeschen)")
-    p.add_argument("--erkennung", choices=("cpu", "gpu"), default="cpu", help="gpu = Grafikkarte (DirectML, auge_gpu.py), faellt bei Fehlern auf cpu zurueck")
+    p.add_argument("--erkennung", choices=("cpu", "gpu", "mediapipe"), default="cpu", help="cpu = ONNX-Modelle auf dem Prozessor (auge_gpu.py), gpu = dieselben auf der Grafikkarte; beide fallen bei Fehlern auf mediapipe zurueck. Vorsicht gpu: 2026-12-20 Bluescreen in nvlddmkm.sys (0x3B) waehrend GPU-Erkennung neben SteamVR")
     p.add_argument("--kein-spiel", action="store_true", help="Testlauf: nicht starten, wenn ein VR-Spiel laeuft")
     p.add_argument("--feed", default=FEED_NAME, help="Name des Shared Memory (Tests: eigener Name, nie der Live-Feed)")
     a = p.parse_args(argv)

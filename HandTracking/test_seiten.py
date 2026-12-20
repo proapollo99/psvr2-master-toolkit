@@ -16,6 +16,7 @@ def gier(g): c, s = np.cos(np.radians(g)), np.sin(np.radians(g)); return np.arra
 def echte_daten(pfad, schritt_s=0.0):
     """-> (richtig, vertauscht) je Bild mit beiden Haenden."""
     M = pickle.load(open(pfad, "rb"))
+    if not M: return 0, 0, {}                                                         # leerer Mitschnitt (Lauf ohne Bilder)
     if isinstance(M[0], tuple): frames = [(m[0], m[1]) for m in M]                 # Mitschnitt des Dienstes (tc, found, ...)
     else: frames = list(zip(np.load(os.path.join(os.path.dirname(pfad), "zeiten.npy")), M))   # Rohaufnahme: nur Detektionen
     tr = Tracker(); Rk = gier(90); tk = np.array([0.3, 0.1, -0.2]); ok = falsch = 0

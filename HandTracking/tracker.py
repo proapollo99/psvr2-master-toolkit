@@ -12,6 +12,8 @@ MAX_GAP, DIST, PALM = 0.02, (0.08, 1.0), (0.05, 0.14)   # Strahlabstand m, Handg
 SPRUNG = 0.15       # m: groesster Sprung des Handgelenks zwischen zwei Bildern
 V_MAX = 3.0         # m/s: schnellste Handbewegung. Nach Aussetzern (Bewegungsunschaerfe) waechst der erlaubte Sprung mit der Luecke -
                     # Live-Test 2026-12-13: schnelle Bewegung auf/ab -> Hand erst in der Endlage zurueck (Sprung-Sperre bis 0,4 s)
+V_AB = (0.2, 0.5)   # m/s: ab hier / voll wird vorausgerechnet
+V_HOECHST_S, V_ANTEIL = 0.15, 0.3   # s: so lange gilt die gemessene Geschwindigkeit / Anteil der neuen Messung daran
 def sprung_grenze(dt): return SPRUNG + V_MAX * max(0.0, dt - 0.034)
 # Unterer Sichtfeldrand (Headset-Test 2026-12-12): Bild dort dunkel (Fisheye-Vignette), MediaPipe raet verdeckte Finger,
 # Label und 3D-Haendigkeit kippen. Punkte in dieser Zone gelten als unsicher.
@@ -19,6 +21,7 @@ RAND_Y, RAND_X, BILD = 780.0, 12.0, 1016.0
 HALTEN_AUSGABE = 1.5  # s: so lange bleibt die Hand sichtbar stehen (Hand Lab 2026-12-14: "ploppen auf, gehen weg" -> 0,7 auf 1,5 s)
 MERK = 3.0          # s: so lange darf eine Hand ueber nur ein Auge (Mono) wieder aufgenommen werden
 BESTAETIGEN = 3     # Bilder: so oft hintereinander muss ein Seitenbeleg gegen die laufende Spur stehen, bevor er gilt
+TAUSCH_TAU, TAUSCH_AB = 0.15, 5.0   # s / Summe: gesammelter Gegenbeleg bei zwei Haenden, ab dem getauscht wird (je Bild hoechstens 3,4)
 GEGEN_S = 1.0       # s: so weit duerfen Gegenbelege zur natuerlichen Anordnung auseinander liegen
 PALM_STD = 0.085    # m: Handgelenk -> Mittelfinger-Grundgelenk, wenn noch keine Stereo-Messung vorliegt
 # Start einer Hand nur ueber ein Auge: AUS. Ein Auge kann die Seite nicht belegen (Handflaeche fast eben -> Spiegelbild passt auch),
@@ -257,12 +260,29 @@ class Tracker:
         self.glatt = [None, None]; self.gueltig = [0.0, 0.0]; self.palm = [None, None]; self.ausgabe = [None, None]
         self.Z = dict(stereo=0, mono=0, sprung=0, neu=0, rand=0, gehalten=0, mono_start=0)
         self.gegen = 0; self.gegen_nat = 0; self.gegen_t = -1e9; self.mono_lab = [[None, 0], [None, 0]]
+        self.tausch, self.tausch_t = 0.0, 0.0
+        self.mess = [None, None]; self.v = [np.zeros(3), np.zeros(3)]   # letzte Messung (Zeit, Handgelenk) und Geschwindigkeit je Seite
         self.nur_mono = [False, False]; self.verworfen = [0, 0]   # Spur zuletzt nur ueber Mono gestuetzt; Stereo-Sprungabweisungen in Folge   # Zaehler Gegenbeleg; je Auge (Label, Anzahl in Folge)
+
+    def erwartet(self, s, now):
+        """Wo das Handgelenk jetzt sein muesste: letzte Messung + Geschwindigkeit. Ohne das vertauschte schnelles Kreuzen die Haende,
+        weil am Kreuzungspunkt die letzte Lage der einen Hand naeher an der anderen liegt."""
+        if self.mess[s] is None or now - self.mess[s][0] > V_HOECHST_S: return self.glatt[s][0]
+        n = float(np.linalg.norm(self.v[s])); k = float(np.clip((n - V_AB[0]) / (V_AB[1] - V_AB[0]), 0, 1))      # langsam: nur Messrauschen
+        return self.mess[s][1] + k * self.v[s] * (now - self.mess[s][0])
+
+    def merke(self, s, p, now):
+        m = self.mess[s]
+        if m is not None and 0 < now - m[0] < V_HOECHST_S:
+            v = (p - m[1]) / (now - m[0]); n = float(np.linalg.norm(v)); v = v * min(1.0, V_MAX / max(n, 1e-9))
+            self.v[s] = self.v[s] + V_ANTEIL * (v - self.v[s])
+        else: self.v[s] = np.zeros(3)
+        self.mess[s] = (now, np.array(p))
 
     def nimm(self, side, P, now, neu=False, maske=None, nur_lage=False):
         """neu = Seite sicher belegt, Spur passt aber nicht (Spur war vertauscht): Filter neu starten statt als Sprung verwerfen."""
         if now <= self.gueltig[side]: return False      # Zeit nicht monoton: Messung verwerfen (Filter-dt waere unsinnig)
-        if self.glatt[side] is not None and now - self.gueltig[side] < HALTEN and np.linalg.norm(P[0] - self.glatt[side][0]) > sprung_grenze(now - self.gueltig[side]):
+        if self.glatt[side] is not None and now - self.gueltig[side] < HALTEN and min(np.linalg.norm(P[0] - self.glatt[side][0]), np.linalg.norm(P[0] - self.erwartet(side, now))) > sprung_grenze(now - self.gueltig[side]):
             if not neu: self.Z["sprung"] += 1; return False
             (self.filt[side].reset_lage if nur_lage else self.filt[side].reset)(); self.Z["neu"] += 1
         r = self.filt[side](P, now, maske)
@@ -270,6 +290,7 @@ class Tracker:
         if maske is not None and maske.any(): self.Z["rand"] += 1
         g, pose = r; o = self.rts[side].run(g, pose)
         if o is None: return False
+        self.merke(side, P[0], now)
         # Pinch mit Hysterese: ein unter Abstand ~2,2 cm (Wert >= 0,86), aus erst ueber ~3,2 cm (Wert < 0,66)
         if self.klick[side]: self.klick[side] = o["pinch"] >= 0.66
         else: self.klick[side] = o["pinch"] >= 0.86
@@ -279,7 +300,7 @@ class Tracker:
     def umsetzen(self, s, P):
         """Seitentausch bestaetigt: Spur sofort an die richtige Hand setzen. Der Filter-Neustart braucht ein zweites Bild; blieb die Spur
         so lange am alten Ort, waehlte das naechste Bild wieder die falsche Seite (Mitschnitt 2026-12-14_024253: 14 s vertauscht)."""
-        self.glatt[s] = np.array(P); self.filt[s].reset(); self.Z["umgesetzt"] = self.Z.get("umgesetzt", 0) + 1
+        self.glatt[s] = np.array(P); self.filt[s].reset(); self.mess[s] = None; self.Z["umgesetzt"] = self.Z.get("umgesetzt", 0) + 1
 
     def pinch_2d(self, s, px):
         """Live-Test 4 (2026-12-14): Pinch rechts nie erkannt - die 3D-Daumenspitze der rechten Hand liegt zu weit weg (Pinch-Abstand
@@ -311,13 +332,21 @@ class Tracker:
             rand = bool(m[[0, 1, 5, 9, 13, 17]].any())
             used[0].add(i); used[1].add(j); px_paar.append((np.asarray(found[0][i][1]), np.asarray(found[1][j][1]))); paare.append((P @ R.T + t, la, lb, P, beleg(la, lb, P, rand), sicherer_beleg(la, lb, P, rand), m))
         fr = [self.glatt[s] is not None and now - self.gueltig[s] < HALTEN for s in (0, 1)]
-        d = lambda a, s: np.linalg.norm(paare[a][0][0] - self.glatt[s][0])
+        wo = [self.erwartet(s, now) if fr[s] else None for s in (0, 1)]
+        d = lambda a, s: np.linalg.norm(paare[a][0][0] - wo[s])
         seiten, sicher = {}, {}
         widerspruch = False
         if len(paare) == 2:
             b = paare[1][4] - paare[0][4]                       # > 0: Paar 1 ist eher die rechte Hand
             spur = ((0, 1) if d(0, 0) + d(1, 1) <= d(1, 0) + d(0, 1) else (1, 0)) if all(fr) else None   # kleinste Gesamtbewegung
-            if abs(b) >= BELEG_SICHER and paare[0][5] and paare[1][5]:
+            # Beleg gegen die laufende Zuordnung ueber die Zeit sammeln. Sonst bleibt ein Tausch beim schnellen Kreuzen bestehen, weil selten
+            # beide Haende im selben Bild sicher belegt sind (Mitschnitt 2026-12-19_183151: bis 0,3 s vertauscht, jedes Bild "spiegel").
+            self.tausch *= float(np.exp(-max(0.0, now - self.tausch_t) / TAUSCH_TAU)); self.tausch_t = now
+            if spur is not None: self.tausch = max(0.0, self.tausch + (-b if spur == (0, 1) else b))
+            if spur is not None and self.tausch > TAUSCH_AB:
+                l, r_ = spur[1], spur[0]; sicher = {0: True, 1: True}; self.tausch = 0.0; self.gegen_nat = 0
+                self.umsetzen(0, paare[l][0]); self.umsetzen(1, paare[r_][0])
+            elif abs(b) >= BELEG_SICHER and paare[0][5] and paare[1][5]:
                 beleg_lr = (0, 1) if b > 0 else (1, 0)
                 # Mitschnitt 2026-12-13_212527: 2,3 s vertauscht, weil uneindeutige Bilder den Zaehler BESTAETIGEN immer wieder loeschten.
                 # Fuehrt der Beleg zur natuerlichen Anordnung (linke Hand links, Kopfraum), zaehlen auch Belege mit Luecken (< GEGEN_S).

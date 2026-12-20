@@ -1,18 +1,22 @@
-"""Handerkennung auf der Grafikkarte (DirectML), gleiche Schnittstelle wie dienst.Auge: run(Graubild, ts) -> [(Label, 21x2 Pixel)].
+"""Handerkennung mit ONNX-Modellen auf Prozessor (Standard) oder Grafikkarte (DirectML), gleiche Schnittstelle wie dienst.Auge: run(Graubild, ts) -> [(Label, 21x2 Pixel)].
 Ablauf wie MediaPipe HandLandmarker im Video-Modus: Handsuche (192x192) nur, solange weniger als 2 Haende verfolgt werden,
 danach Handpunkte (224x224) im gedrehten Ausschnitt; der naechste Ausschnitt kommt aus den Punkten dieses Bilds.
 Modelle: OpenCV Zoo (aus MediaPipe umgewandelt, Apache 2.0). Laufzeit: gpu_lib (onnxruntime-directml, neben dem CPU-onnxruntime der .venv).
-Einrichten: pip install --no-deps --target gpu_lib onnxruntime-directml==1.24.4; beide .onnx aus opencv_zoo (palm_detection_mediapipe,
+Messung 2026-12-20, 26 echte Bildpaare auf dem Prozessor (i7-14700KF, 1 Faden je Auge): 8,5 ms je Bildpaar, 1,9 Kerne, 32 Stereopaare;
+MediaPipe: 16,2 ms, 3,2 Kerne, 12 Stereopaare. Grafikkarte nur mit Vorsicht: 2026-12-20 Bluescreen in nvlddmkm.sys neben SteamVR.
+Einrichten (nur Grafikkarte): pip install --no-deps --target gpu_lib onnxruntime-directml==1.24.4; beide .onnx aus opencv_zoo (palm_detection_mediapipe,
 handpose_estimation_mediapipe, Stand 2023feb) nach modelle/. Fehlt etwas, nimmt der Dienst die CPU."""
-import ctypes, os, sys, threading, cv2, numpy as np
+import contextlib, ctypes, os, sys, threading, cv2, numpy as np
 HIER = os.path.dirname(os.path.abspath(__file__))
 PALM, HAND = (os.path.join(HIER, "modelle", n + "_mediapipe_2023feb.onnx") for n in ("palm_detection", "handpose_estimation"))
 SUCHE, PRAESENZ, GLEICH = 0.3, 0.3, 0.3          # Schwellen wie in dienst.Auge; GLEICH = Ueberdeckung, ab der zwei Ausschnitte dieselbe Hand sind
 TEIL = [0, 1, 2, 3, 5, 6, 9, 10, 13, 14, 17, 18]  # Punkte, aus denen MediaPipe den naechsten Ausschnitt bildet
 
+CPU_FAEDEN = 1                                 # je Modelllauf auf dem Prozessor; beide Augen laufen gleichzeitig
 _GPU = threading.Lock()                        # DirectML vertraegt keine gleichzeitigen Laeufe aus zwei Threads (Test 2026-12-19: Abbruch)
 
-def _ort():
+def _ort(anbieter):
+    if not anbieter.startswith("Dml"): import onnxruntime; onnxruntime.set_default_logger_severity(3); return onnxruntime
     pfad = os.path.join(HIER, "gpu_lib")
     if "onnxruntime" not in sys.modules: sys.path.insert(0, pfad)
     import onnxruntime
@@ -51,7 +55,7 @@ class Kontrast:
 _SITZ = {}                                        # beide Augen teilen sich die Modelle (halber Grafikspeicher)
 def _sitzungen(anbieter):
     if anbieter not in _SITZ:
-        ort = _ort(); o = ort.SessionOptions(); o.intra_op_num_threads = 2
+        ort = _ort(anbieter); o = ort.SessionOptions(); o.intra_op_num_threads = 2 if anbieter.startswith("Dml") else CPU_FAEDEN
         if anbieter.startswith("Dml"): o.enable_mem_pattern = False; o.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         _SITZ[anbieter] = tuple(ort.InferenceSession(p, o, providers=[anbieter]) for p in (PALM, HAND))
     return _SITZ[anbieter]
@@ -63,7 +67,7 @@ def schliesse():
 
 class AugeGPU:
     def __init__(self, E, h, anbieter="DmlExecutionProvider"):
-        self.palm, self.hand = _sitzungen(anbieter)
+        self.palm, self.hand = _sitzungen(anbieter); self.sperre = _GPU if anbieter.startswith("Dml") else contextlib.nullcontext()   # Prozessor: beide Augen gleichzeitig
         self.clahe = Kontrast(); self.E, self.h = E, h; self.roi = []; self.anker = _anker()
         for _ in range(3): self._suche(np.zeros((h, E), np.uint8)); self._punkte(np.zeros((h, E), np.uint8), np.array([E / 2, h / 2, 200.0, 0.0]))   # Aufwaermen: erste Laeufe uebersetzen Shader
 
@@ -71,7 +75,7 @@ class AugeGPU:
         S = max(self.E, self.h); s = 192 / S; b = np.zeros((192, 192), np.float32); k = cv2.resize(g, (round(self.E * s), round(self.h * s)), interpolation=cv2.INTER_AREA)
         ox, oy = (192 - k.shape[1]) // 2, (192 - k.shape[0]) // 2; b[oy:oy + k.shape[0], ox:ox + k.shape[1]] = k / 255.0
         x = cv2.cvtColor(b, cv2.COLOR_GRAY2RGB)[None]        # nicht np.repeat: 0,5 ms mit gesperrtem Interpreter
-        with _GPU: r, p = self.palm.run(None, {"input_1": x})
+        with self.sperre: r, p = self.palm.run(None, {"input_1": x})
         p = 1 / (1 + np.exp(-np.clip(p[0, :, 0], -100, 100))); m = np.nonzero(p >= SUCHE)[0]
         if not len(m): return []
         r, p = r[0, m].astype(float) / 192, p[m]; A = self.anker[m]; c = r[:, :2] + A; wh = r[:, 2:4]; kp = r[:, 4:].reshape(-1, 7, 2) + A[:, None]; erg = []; rest = np.argsort(-p)
@@ -92,7 +96,7 @@ class AugeGPU:
         else: W = M
         b = cv2.warpAffine(g, W, (224, 224), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP).astype(np.float32) / 255
         x = cv2.cvtColor(b, cv2.COLOR_GRAY2RGB)[None]        # nicht np.repeat: 0,5 ms mit gesperrtem Interpreter
-        with _GPU: lm, pr, hd, _ = self.hand.run(None, {"input_1": x})
+        with self.sperre: lm, pr, hd, _ = self.hand.run(None, {"input_1": x})
         return lm.reshape(21, 3)[:, :2].astype(float) @ M[:, :2].T + M[:, 2], float(pr.ravel()[0]), float(hd.ravel()[0])
 
     @staticmethod
