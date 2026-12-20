@@ -3,7 +3,7 @@
 Windows-App zum **Einstellen, Prüfen und Messen der PlayStation VR2 am PC** (SteamVR + PS VR2 PC-Adapter).
 Version **2.1.0** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePacer*
 
-> Privates Projekt. Alle Rechte vorbehalten (siehe [Lizenz](#lizenz)).
+> Freie Software unter der GNU GPL v3 (siehe [Lizenz](#lizenz)).
 
 ![Übersicht](docs/screenshots/01-uebersicht.png)
 
@@ -153,7 +153,7 @@ C++-Module, Abhängigkeiten und Stolperfallen: [docs/BUILD.md](docs/BUILD.md)
 
 ## Lizenz
 
-© 2026 U.Meder – PSVR2 Master Toolkit. Alle Rechte an der App liegen bei U.Meder. Keine Open-Source-Lizenz vergeben; Nutzung, Weitergabe und Änderung nur mit Erlaubnis.
+© 2026 U.Meder – PSVR2 Master Toolkit. Freie Software unter der **GNU GPL v3**, siehe [LICENSE](LICENSE). Nutzen, ändern und weitergeben ist erlaubt; weitergegebene Fassungen müssen mit Quelltext unter derselben Lizenz stehen.
 
 Enthaltene bzw. genutzte Fremdbestandteile mit eigener Lizenz:
 
