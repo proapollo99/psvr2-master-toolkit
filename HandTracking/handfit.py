@@ -2,7 +2,9 @@
 Grund (Headset-Test 2026-12-20, "beim Bewegen zittern sie immer noch relativ stark"): die Punkte wackeln im Bild nur ~1 Pixel, die Hand ist
 dort aber nur ~75 Pixel lang und die Kameras liegen eng beieinander. Einzeln trianguliert springt die Drehung deshalb 6-16 Grad je Bild.
 Hier zaehlt jede Richtung so viel, wie sie wirklich gemessen ist: quer zum Strahl genau, in der Tiefe wenig. Mit bekannter Handgroesse
-reicht auch ein Auge. Grundgedanke wie MEgATrack (Han u. a., SIGGRAPH 2020): starres Handmodell, Fehler im Bild, beide Kameras zusammen."""
+reicht auch ein Auge. Grundgedanke wie MEgATrack (Han u. a., SIGGRAPH 2020): starres Handmodell, Fehler im Bild, beide Kameras zusammen.
+UmeTrack (Han u. a., SIGGRAPH Asia 2022; Lizenz CC BY-NC 4.0, daher nicht im Projekt) offline auf 448 Bildern des Tests 2026-12-20 geprueft:
+passt auf PSVR2-Bilder (Abstand zur 2D-Erkennung Median 7,1 px, unser Tracker 4,9 px), braucht aber 290 ms je Bild auf der CPU -> nicht uebernommen."""
 import math
 import numpy as np
 from retarget import PALM_LM, m2q, q2m
