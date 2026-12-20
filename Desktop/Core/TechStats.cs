@@ -15,6 +15,7 @@ public static class TechStats
     {
         public int Seconds, Frames, LedMin = int.MaxValue;
         public double LedSum;
+        public DateTime Last;
         public readonly int[] ByCameras = new int[5];
         public double LedMean => Frames == 0 ? 0 : LedSum / Frames;
         public double CameraPct(int min) => ByCameras.Sum() == 0 ? 0 : 100.0 * ByCameras.Skip(min).Sum() / ByCameras.Sum();
@@ -43,6 +44,10 @@ public static class TechStats
             int Num(int g) => int.Parse(m.Groups[g].Value);
             int frames = 0;
             for (int i = 0; i < 5; i++) { side.ByCameras[i] += Num(5 + i); frames += Num(5 + i); }
+            // Der Treiber schreibt nichts, solange keine Kamera den Controller sieht: Luecken als blinde Sekunden zaehlen
+            int blind = side.Last == default ? 0 : Math.Max(0, (int)Math.Round((time - side.Last).TotalSeconds) - 1);
+            if (blind > 0) { side.Seconds += blind; side.Frames += 60 * blind; side.ByCameras[0] += 60 * blind; side.LedMin = 0; }
+            side.Last = time;
             side.Seconds++;
             side.Frames += frames;
             side.LedSum += double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture) * frames;

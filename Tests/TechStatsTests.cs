@@ -21,4 +21,14 @@ public class TechStatsTests
         Assert.Equal(0, r.Right.Seconds);
         Assert.Equal("Verfolgen · 2,2 ms je Blitz", TechStats.PhaseText(r.Phase, r.Period));
     }
+
+    [Fact]
+    public void Counts_missing_seconds_as_blind()
+    {
+        string Line(string s) => $"Sun Dec 20 2026 03:00:{s} [Info] - playstation_vr2: [LedDiag] R Bilder/s=60 LEDs mittel=10.0 min=4 Bilder mit 0/1/2/3/4 Kameras=0/0/60/0/0";
+        var r = TechStats.Parse(new[] { Line("01.000"), Line("02.001"), Line("05.004") }, new DateTime(2026, 12, 20, 3, 0, 0));
+        Assert.Equal(5, r.Right.Seconds);
+        Assert.Equal(60.0, r.Right.CameraPct(1));
+        Assert.Equal(10.0 * 180 / 300, r.Right.LedMean, 6);
+    }
 }
