@@ -40,11 +40,12 @@ def _iou(a, b):
 def _winkel(p, q): w = np.pi / 2 - np.arctan2(-(q[1] - p[1]), q[0] - p[0]); return w - 2 * np.pi * np.floor((w + np.pi) / (2 * np.pi))
 
 class Kontrast:
-    """Oertlicher Kontrast nach Licht: hell genug -> schwach (stark hebt nur Rauschen an und kostet Treffer), wenig Licht -> stark.
-    Prueflauf 2026-12-19 mit gerechneten Haenden vor 7 Hintergruenden: Staerke 3 fest 44 %, 1,5 fest 50 % gefunden; nur bei wenig Licht ist stark besser."""
-    def __init__(self): self.c = cv2.createCLAHE(clipLimit=1.5, tileGridSize=(8, 8)); self.k = None
+    """Oertlicher Kontrast nach Licht: dunkles Bild -> stark, helles -> schwach (dort hebt stark nur Rauschen an).
+    26 echte Bilder 2026-12-19 (Zimmer mit Deckenlampe, Haende dunkel): Stereopaare ohne 9, Staerke 1,5: 16, 3: 24, 10 mit 4x4 Feldern: 32.
+    Gemessen wird der Median: die Lampe im Bild macht die hellsten Stellen als Lichtmass unbrauchbar."""
+    def __init__(self): self.c = cv2.createCLAHE(clipLimit=10.0, tileGridSize=(4, 4)); self.k = None
     def apply(self, g):
-        k = float(np.interp(np.percentile(g[::8, ::8], 99), [70, 150], [6.0, 1.5])); self.k = k if self.k is None else 0.9 * self.k + 0.1 * k   # weich, sonst flackert das Bild
+        k = float(np.interp(np.median(g[::8, ::8]), [60, 100], [10.0, 1.5])); self.k = k if self.k is None else 0.9 * self.k + 0.1 * k   # weich, sonst flackert das Bild
         self.c.setClipLimit(self.k); return self.c.apply(g)
 
 _SITZ = {}                                        # beide Augen teilen sich die Modelle (halber Grafikspeicher)
