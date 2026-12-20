@@ -51,15 +51,19 @@ class Auge:
 # Live-Test Hand Lab (2026-12-14): "Haende beim Haengenlassen viel zu weit oben, als ob die Arme zu kurz waeren". Mitschnitt: die
 # Kameras sehen die Hand bis ~50 cm unter dem Kopf, verloren wurde sie im Mittel bei -22 cm (Kopfraum) -> das Spiel hielt sie dort.
 # Verschwindet eine Hand unten aus dem Bild, sinkt sie jetzt in 0,5 s zur Haengeposition neben dem Koerper (Drehung/Finger bleiben).
+# Headset-Test 2026-12-20: schnell gesenkte Haende verschwinden schon hoeher (Bewegungsunschaerfe) -> auch ab -0,15 m, wenn sie abwaerts laufen.
+SINK_FALL, SINK_TEMPO = -0.15, -0.4          # m, m/s
 SINK_AB, SINK_ZIEL, SINK_S, SINK_MAX = -0.28, (0.20, -0.68, -0.08), 0.5, 5.0
 def absinken(out, frisch, Rk, tk, tc, sink):
     out = list(out)
     for s in (0, 1):
         if frisch[s] and out[s] is not None:
-            sink[s] = (tc, (np.asarray(out[s]["pos"]) - tk) @ Rk, out[s]); continue
+            h = (np.asarray(out[s]["pos"]) - tk) @ Rk; vor = sink[s]; vy = 0.0
+            if vor is not None and 0 < tc - vor[0] < 0.2: vy = vor[3] + 0.3 * ((h[1] - vor[1][1]) / (tc - vor[0]) - vor[3])   # Tempo nach unten, geglaettet
+            sink[s] = (tc, h, out[s], vy); continue
         if sink[s] is None: continue
-        t0, h0, o0 = sink[s]
-        if h0[1] > SINK_AB or tc - t0 > SINK_MAX: continue
+        t0, h0, o0, vy = sink[s]
+        if not (h0[1] <= SINK_AB or (h0[1] <= SINK_FALL and vy <= SINK_TEMPO)) or tc - t0 > SINK_MAX: continue
         ziel = np.array([SINK_ZIEL[0] * (1 if s == 1 else -1), SINK_ZIEL[1], SINK_ZIEL[2]])
         u = min(1.0, (tc - t0) / SINK_S); u = u * u * (3 - 2 * u)
         o = dict(o0); o["pos"] = (h0 + u * (ziel - h0)) @ Rk.T + tk; out[s] = o

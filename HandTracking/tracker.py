@@ -3,7 +3,8 @@ Ohne Kamera/OpenVR nutzbar (Offline-Versuche mit dienst-unabhaengigen Detektione
 import numpy as np
 from collections import deque
 import geom
-from retarget import Retargeter
+from retarget import Retargeter, LM, beugung
+from fingerfit import FingerFit
 
 HALTEN = 0.4        # s: letzte gueltige Pose halten
 NEU_DREH = 45.0    # Grad: so nah muss das zweite Bild nach einem Neustart an der ersten Drehung liegen
@@ -18,6 +19,8 @@ def sprung_grenze(dt): return SPRUNG + V_MAX * max(0.0, dt - 0.034)
 # Unterer Sichtfeldrand (Headset-Test 2026-12-12): Bild dort dunkel (Fisheye-Vignette), MediaPipe raet verdeckte Finger,
 # Label und 3D-Haendigkeit kippen. Punkte in dieser Zone gelten als unsicher.
 RAND_Y, RAND_X, BILD = 780.0, 12.0, 1016.0
+NUR_EIN_AUGE = 0.7    # s: laenger darf eine Hand nicht an einem Auge haengen, wenn das andere sie deutlich sehen muesste (dann ist sie erfunden)
+LEER_AUSGABE = 0.5    # s: ... aber nur so lange, wenn beide Kameras gar keine weitere Hand mehr sehen (Headset-Test 2026-12-20: Hand blieb vor dem Gesicht stehen)
 HALTEN_AUSGABE = 1.5  # s: so lange bleibt die Hand sichtbar stehen (Hand Lab 2026-12-14: "ploppen auf, gehen weg" -> 0,7 auf 1,5 s)
 MERK = 3.0          # s: so lange darf eine Hand ueber nur ein Auge (Mono) wieder aufgenommen werden
 BESTAETIGEN = 3     # Bilder: so oft hintereinander muss ein Seitenbeleg gegen die laufende Spur stehen, bevor er gilt
@@ -27,7 +30,9 @@ PALM_STD = 0.085    # m: Handgelenk -> Mittelfinger-Grundgelenk, wenn noch keine
 # Start einer Hand nur ueber ein Auge: AUS. Ein Auge kann die Seite nicht belegen (Handflaeche fast eben -> Spiegelbild passt auch),
 # MediaPipe-Label kippt bei Kantensicht stabil (Pruefstand 2026-12-13: linke Hand 30 Bilder lang als rechte gestartet).
 MONO_START = False
-MERK_LAGE = 10.0    # s: so lange darf eine verlorene Spur ueber nur ein Auge wieder aufgenommen werden (nur Lage, Live-Test 3)
+# s / m: so lange und so nah am letzten Ort darf eine verlorene Spur ueber nur ein Auge wieder aufgenommen werden (nur Lage, Live-Test 3).
+# Bis 2026-12-20: 10 s und ueberall -> Hantelscheiben an der Wand (Vertrauen 0,9) holten die gesenkte Hand vor das Gesicht zurueck.
+MERK_LAGE, MERK_NAH = 1.5, 0.35
 MONO_TIEFE_SCHRITT = 0.015   # m je Bild: groesste Abstandsaenderung Kamera->Hand bei Ein-Augen-Nachfuehrung (~0,45 m/s)
 
 def unsicher(px):
@@ -95,9 +100,10 @@ class Adaptiv:
 class FingerFilter:
     """Punkte relativ zur Hand: Handflaeche ruhig (Euro), jeder Finger fuer sich rauschbewusst (Adaptiv ueber seine Gelenke).
     Grund (Live-Test 2026-12-19): Zeigefinger und Daumen zuckten ohne Bewegung; ein gemeinsamer schneller Filter liess Rauschen durch."""
+    DAUMEN = (0.3, 2.5, 2.0, 0.012, (0.05, 0.7))   # kommt roh aus der Triangulation -> ruhiger; die Finger kommen schon ruhig aus fingerfit
     SICHT = (0.2, 0.8, 0.1)      # (unten, voll ab, kleinster Anteil)
     FINGER = [[2, 3, 4], [6, 7, 8], [10, 11, 12], [14, 15, 16], [18, 19, 20]]
-    def __init__(self, *p): self.p = p; self.x, self.t = None, 0.0; self.flaeche = Euro(0.3, 1.0); self.f = [Adaptiv(*p, dim=9) for _ in self.FINGER]
+    def __init__(self, *p): self.p = p; self.x, self.t = None, 0.0; self.flaeche = Euro(0.3, 1.0); self.f = [Adaptiv(*(p if k else self.DAUMEN), dim=9) for k in range(5)]
     def __call__(self, x, t, sicht=1.0):
         """sicht = |cos| zwischen Handflaeche und Blickrichtung (1 = flach zur Kamera, 0 = Kante). Nachtest 2026-12-19: bei Kantensicht
         zuckten die Finger ~10x so stark (P50 15-22 statt 1,4 Grad) -> dort nur langsam nachfuehren, grosse Spruenge nicht sofort uebernehmen."""
@@ -120,7 +126,7 @@ class HandFilter:
     # 2026-12-14 Hand Lab ("zittert die ganze Zeit"): Mitschnitt 022021 Drehruck P90 1,97 -> 1,49 Grad, Fingerruck P90 6,1 -> 4,1 mm
     # 2026-12-19 Live-Test 5 (8 Mitschnitte): Lagefehler bei Bewegung 3,1 -> 2,2 cm, Fingerzucken P50 1,5 -> 0,6, P90 5,4 -> 4,1 Grad, Wiedereintritt P75 0,45 -> 0,14 s
     DREHT = (2.5, 4.0)      # rad/s: ab hier / voll gilt die Hand als drehend
-    def __init__(self, rt, pos=(0.3, 6.0, 3.0, 0.004, (0.06, 0.85)), rot=(0.06, 0.1, 0.7, 0.08), fin=(0.3, 2.5, 2.0, 0.012, (0.05, 0.7))):
+    def __init__(self, rt, pos=(0.3, 6.0, 3.0, 0.004, (0.06, 0.85)), rot=(0.06, 0.1, 0.7, 0.08), fin=(0.5, 12.0, 3.0, 0.004, (0.05, 0.7))):
         self.rt = rt; self.ap, self.ar, self.ff = Adaptiv(*pos), Adaptiv(*rot), FingerFilter(*fin); self.q, self.t = None, 0.0; self.kipp = 0; self.lage_neu = False; self.unbestaetigt = False; self.fenster = deque(maxlen=5); self.auge = None
     def reset(self): self.q = None                     # Fingerfilter bleibt: Fingerlage springt beim Neustart der Pose nicht
     def reset_lage(self): self.lage_neu = True         # gleiche Hand, nur Lage neu verankern: Drehung bleibt gefiltert (kein Kippen)
@@ -253,10 +259,18 @@ def mono_skala(cam, px, prev, L0):
     P = o + d * t[:, None]; L = np.linalg.norm(P[9] - P[0])
     return o + (P - o) * float(np.clip(L0 / L, 0.7, 1.4)) if L > 1e-3 else None
 
+def im_blick(cam, P):
+    """Liegt die Handflaeche (Kopfraum) deutlich innerhalb des runden Bilds dieses Auges? Dann muesste die Erkennung sie dort auch sehen."""
+    c = geom.cal[str(cam)]; X = (np.asarray(P)[HANDFLAECHE] - geom.T[cam][:, 3]) @ geom.T[cam][:, :3]
+    if (X[:, 2] > -0.05).any(): return False
+    x, y = geom.distort(np.array(c["p"]), X[:, 0] / -X[:, 2], X[:, 1] / X[:, 2])
+    return bool((np.hypot(x * c["fx"], y * c["fy"]) < 400).all() and (y * c["fy"] + c["cy"] < RAND_Y - 60).all())
+
 class Tracker:
     def __init__(self, mc=0.5, beta=4.0):
         self.rts = [Retargeter("left"), Retargeter("right")]
         self.filt = [HandFilter(self.rts[0]), HandFilter(self.rts[1])]; self.klick = [False, False]
+        self.fit = [FingerFit(self.rts[0], False), FingerFit(self.rts[1], True)]; self.zu = [0.0, 0.0]; self.beide = [-1e9, -1e9]; self.gesehen = [0.0, 0.0]
         self.glatt = [None, None]; self.gueltig = [0.0, 0.0]; self.palm = [None, None]; self.ausgabe = [None, None]
         self.Z = dict(stereo=0, mono=0, sprung=0, neu=0, rand=0, gehalten=0, mono_start=0)
         self.gegen = 0; self.gegen_nat = 0; self.gegen_t = -1e9; self.mono_lab = [[None, 0], [None, 0]]
@@ -279,7 +293,7 @@ class Tracker:
         else: self.v[s] = np.zeros(3)
         self.mess[s] = (now, np.array(p))
 
-    def nimm(self, side, P, now, neu=False, maske=None, nur_lage=False):
+    def nimm(self, side, P, now, neu=False, maske=None, nur_lage=False, px=None):
         """neu = Seite sicher belegt, Spur passt aber nicht (Spur war vertauscht): Filter neu starten statt als Sprung verwerfen."""
         if now <= self.gueltig[side]: return False      # Zeit nicht monoton: Messung verwerfen (Filter-dt waere unsinnig)
         if self.glatt[side] is not None and now - self.gueltig[side] < HALTEN and min(np.linalg.norm(P[0] - self.glatt[side][0]), np.linalg.norm(P[0] - self.erwartet(side, now))) > sprung_grenze(now - self.gueltig[side]):
@@ -291,10 +305,7 @@ class Tracker:
         g, pose = r; o = self.rts[side].run(g, pose)
         if o is None: return False
         self.merke(side, P[0], now)
-        # Pinch mit Hysterese: ein unter Abstand ~2,2 cm (Wert >= 0,86), aus erst ueber ~3,2 cm (Wert < 0,66)
-        if self.klick[side]: self.klick[side] = o["pinch"] >= 0.66
-        else: self.klick[side] = o["pinch"] >= 0.86
-        o["pinch"] = max(o["pinch"], 0.9) if self.klick[side] else min(o["pinch"], 0.8)
+        self.pinch(side, o, px)
         self.glatt[side] = g; self.ausgabe[side] = o; self.gueltig[side] = now; return True
 
     def umsetzen(self, s, P):
@@ -302,16 +313,19 @@ class Tracker:
         so lange am alten Ort, waehlte das naechste Bild wieder die falsche Seite (Mitschnitt 2026-12-14_024253: 14 s vertauscht)."""
         self.glatt[s] = np.array(P); self.filt[s].reset(); self.mess[s] = None; self.Z["umgesetzt"] = self.Z.get("umgesetzt", 0) + 1
 
-    def pinch_2d(self, s, px):
-        """Live-Test 4 (2026-12-14): Pinch rechts nie erkannt - die 3D-Daumenspitze der rechten Hand liegt zu weit weg (Pinch-Abstand
-        P10 3D: rechts 1,19 / links 0,49), im Bild pinchen beide Haende gleich oft (2D < 0,45: 17 % / 19 %). Daher zusaetzlich der
-        Bildabstand Daumen-Zeigefingerspitze (kleinster der beiden Augen, auf die Handflaechenlaenge im Bild normiert)."""
-        v = [3.0 * float(np.linalg.norm(p[4] - p[8])) / max(float(np.linalg.norm(p[9] - p[0])), 1.0) for p in px if np.linalg.norm(p[9] - p[0]) > 20]
-        o = self.ausgabe[s]
-        if not v or o is None: return
-        p2 = min(v); o["p2d"] = p2
-        if p2 < 0.40 or (self.klick[s] and p2 < 0.60):
-            self.klick[s] = True; o["pinch"] = max(o["pinch"], 0.9)
+    def pinch(self, s, o, px):
+        """Daumen beruehrt Zeigefinger: 3D-Abstand ODER Bildabstand in beiden Augen (auf die Handflaeche normiert; in 3D liegen die Spitzen
+        auch bei Beruehrung oft 3-8 cm auseinander). Ein Auge allein genuegt nicht: dort decken sich die Spitzen auch zufaellig.
+        Zustand an einer Stelle mit Hysterese; vorher loeschte das ungenaue 3D-Mass den Bild-Pinch in jedem Bild (Headset-Test 2026-12-20)."""
+        an, halt = o["pinch"] >= 0.86, o["pinch"] >= 0.66
+        v = [3.0 * float(np.linalg.norm(p[4] - p[8])) / float(np.linalg.norm(p[9] - p[0])) for p in (px or ()) if np.linalg.norm(p[9] - p[0]) > 20]
+        if len(v) == 2:
+            o["p2d"] = min(v); m = sum(v) / 2; an = an or m < 0.50; halt = (halt and m < 1.2) or m < 0.80
+        if beugung(o["lm"], LM[1]) > 190: an = False           # Faust: Zeigefinger ganz eingerollt, der Daumen liegt nur darauf
+        self.klick[s] = halt if self.klick[s] else an
+        o["pinch"] = max(o["pinch"], 0.9) if self.klick[s] else min(o["pinch"], 0.8)
+        self.zu[s] += 0.35 * (float(self.klick[s]) - self.zu[s])                                  # weich schliessen statt aufploppen
+        if self.zu[s] > 0.05: o["bone_quat"] = self.rts[s].beruehre(o["bone_quat"], self.zu[s])
 
     def update(self, found, now, R=None, t=None):
         """found[e] = [(Label, Pixel(21,2)), ...] je Auge; R (3x3), t (3): Kopf->Treiberraum zum Aufnahmezeitpunkt.
@@ -395,10 +409,12 @@ class Tracker:
                     continue
             # Stereo schlaegt eine nur per Mono gehaltene Spur (Mono-Tiefe kann wegdriften) und nach 2 abgewiesenen Stereo-Bildern
             neu = sicher.get(k, False) or self.nur_mono[s] or self.verworfen[s] >= 2
-            if not self.nimm(s, P, now, neu=neu, maske=m, nur_lage=not sicher.get(k, False)): self.verworfen[s] += 1
+            strahlen = []
+            for e in (0, 1): d_, o_, _ = geom.rays(e, px_paar[k][e], False); strahlen.append((d_ @ R.T, o_ @ R.T + t))
+            if not self.nimm(s, self.fit[s](P, strahlen, now, m), now, neu=neu, maske=m, nur_lage=not sicher.get(k, False), px=px_paar[k]): self.verworfen[s] += 1
             else:
-                self.verworfen[s] = 0; self.nur_mono[s] = False
-                self.Z["stereo"] += 1; self.pinch_2d(s, px_paar[k]); L = float(np.linalg.norm(P[9] - P[0])); self.palm[s] = L if self.palm[s] is None else 0.9 * self.palm[s] + 0.1 * L; done.add(s)
+                self.verworfen[s] = 0; self.nur_mono[s] = False; self.beide[s] = now
+                self.Z["stereo"] += 1; L = float(np.linalg.norm(P[9] - P[0])); self.palm[s] = L if self.palm[s] is None else 0.9 * self.palm[s] + 0.1 * L; done.add(s)
         for e in (0, 1):
             frei = [(i, lab, px) for i, (lab, px) in enumerate(found[e]) if i not in used[e]]
             ml = self.mono_lab[e]
@@ -423,6 +439,7 @@ class Tracker:
                     P = mono(e, px, (self.glatt[s] - t) @ R, self.palm[s] or PALM_STD)
                     P = None if P is None else P @ R.T + t
                     if P is None: continue
+                    if now - self.beide[s] > NUR_EIN_AUGE and im_blick(1 - e, (P - t) @ R): continue
                     if self.glatt[andere] is not None and now - self.gueltig[andere] < HALTEN and np.linalg.norm(P[0] - self.glatt[andere][0]) < 0.10: continue   # das ist die andere Hand
                     grenze = min(0.1 + 2.0 * alter, 0.3)     # Live-Test 3: schnelle Hand (bis 2 m/s ueber die Luecke) nicht verwerfen
                     dist = np.linalg.norm(P[0] - self.glatt[s][0])
@@ -436,9 +453,9 @@ class Tracker:
                 eindeutig = (len(frei) == 1 and ml[1] >= 3) or (len(frei) == 2 and frei[0][1] != frei[1][1])   # Label stabil bzw. 2 Haende, 2 Labels
                 if s is not None and s not in done and self.glatt[s] is not None and HALTEN < now - self.gueltig[s] <= MERK_LAGE and eindeutig:
                     P = mono_skala(e, px, (self.glatt[s] - t) @ R, self.palm[s] or PALM_STD)
-                    if P is not None:
+                    if P is not None and not (now - self.beide[s] > NUR_EIN_AUGE and im_blick(1 - e, P)):
                         P = P @ R.T + t; g = self.glatt[s]; andere = 1 - s
-                        if not (self.glatt[andere] is not None and now - self.gueltig[andere] < HALTEN and np.linalg.norm(P[0] - self.glatt[andere][0]) < 0.08) \
+                        if np.linalg.norm(P[0] - g[0]) < MERK_NAH and not (self.glatt[andere] is not None and now - self.gueltig[andere] < HALTEN and np.linalg.norm(P[0] - self.glatt[andere][0]) < 0.08) \
                                 and self.nimm(s, g + (P[0] - g[0]), now, neu=True, nur_lage=True):
                             self.Z["mono_lage"] = self.Z.get("mono_lage", 0) + 1; done.add(s); self.nur_mono[s] = True; continue
                 # Start nur ueber ein Auge (Hand nie oder lange nicht in beiden Augen): Label stabil, Seite frei, Tiefe ueber Handgroesse
@@ -454,5 +471,8 @@ class Tracker:
                 if self.glatt[andere] is not None and now - self.gueltig[andere] < HALTEN and np.linalg.norm(P[0] - self.glatt[andere][0]) < 0.08: continue
                 if self.nimm(s, P, now, neu=True, maske=m): self.Z["mono"] += 1; self.Z["mono_start"] += 1; done.add(s); self.nur_mono[s] = True
         for s in (0, 1):
-            if self.ausgabe[s] is not None and now - self.gueltig[s] > HALTEN_AUSGABE: self.ausgabe[s] = None; self.klick[s] = False
+            # Noch irgendwo eine nicht zugeordnete Hand im Bild? Dann ist diese hier wohl nur kurz nicht messbar -> laenger halten
+            if max(len(found[0]), len(found[1])) > int(self.gueltig[1 - s] >= now) and now - self.beide[s] < NUR_EIN_AUGE: self.gesehen[s] = now
+            if self.ausgabe[s] is not None and (now - self.gueltig[s] > HALTEN_AUSGABE or (now - self.gueltig[s] > LEER_AUSGABE and now - self.gesehen[s] > LEER_AUSGABE)):
+                self.ausgabe[s] = None; self.klick[s] = False; self.zu[s] = 0.0
         return list(self.ausgabe)

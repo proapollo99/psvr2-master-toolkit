@@ -116,7 +116,8 @@ class Retargeter:
 
     # Live-Test 2026-12-19: ein einzeln ganz eingeknickter Finger kam nur mit ~120 Grad Gesamtbeugung an (Faust ~200): MediaPipe misst
     # einzelne stark gebeugte Finger zu flach. Beugung ueber VERST_AB Grad je Gelenk daher verstaerkt, begrenzt auf GRENZE.
-    VERST_AB, VERST = 20.0, {1: 1.15, 2: 1.4, 3: 1.4}
+    # 2026-12-20: 1,4 -> 1,2, weil fingerfit die Beugung genauer misst (Abnahme Faust: kleiner Finger 28 -> 17 Grad Fehler; echte Faeuste gleich).
+    VERST_AB, VERST = 20.0, {1: 1.075, 2: 1.2, 3: 1.2}
 
     def gelenk_grenze(self, p, uo, k, f):
         """uo (beobachtete Gliedrichtung, Ruheraum) relativ zur Richtung p des (schon begrenzten) Elternglieds auf den erlaubten Bereich
@@ -186,3 +187,21 @@ class Retargeter:
         pinch = float(np.clip(1-(d-0.015)/0.05, 0, 1))
         grip = float(np.clip((np.mean([beugung(Q, LM[f]) for f in (2, 3, 4)])-70.0)/130.0, 0, 1))   # Beugung Mittel-/Ring-/kleiner Finger
         return dict(pos=pos, quat=m2q(Rc), bone_pos=self.t, bone_quat=ql, pinch=pinch, grip=grip, lm=Q)
+
+    BERUEHR = 0.012                              # m: Abstand der Spitzenknochen, wenn sich Daumen und Zeigefinger beruehren (Fingerdicke)
+
+    def beruehre(self, ql, w):
+        """Pinch am SteamVR-Skelett schliessen: dessen Finger sind laenger als die gemessenen, gleiche Richtungen liessen eine Luecke.
+        Daumen- und Zeigefingergelenke drehen sich anteilig w (0..1) aufeinander zu (zyklischer Koordinatenabstieg, wenige Grad je Gelenk)."""
+        ql = np.array(ql, float); ketten = ((CHAINS[0], 0.7), (CHAINS[1][1:], 0.3))
+        P, R = fk(self.par, self.t, ql); a, b = P[CHAINS[0][-1]], P[CHAINS[1][-1]]; v = b-a; d = float(np.linalg.norm(v))
+        if d <= self.BERUEHR: return ql
+        weg = v/d*(d-self.BERUEHR)*w; ziele = (a+0.7*weg, b-0.3*weg)
+        for (ch, _), ziel in zip(ketten, ziele):
+            for _ in range(4):
+                for k in range(len(ch)-2, -1, -1):
+                    j = ch[k]; P, R = fk(self.par, self.t, ql); u, z = unit(P[ch[-1]]-P[j]), unit(ziel-P[j])
+                    if u is None or z is None: continue
+                    ql[j] = m2q(R[self.par[j]].T@swing(u, z)@R[j])
+                if np.linalg.norm(fk(self.par, self.t, ql)[0][ch[-1]]-ziel) < 0.002: break
+        return ql
