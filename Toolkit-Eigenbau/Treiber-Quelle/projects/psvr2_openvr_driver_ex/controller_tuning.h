@@ -21,6 +21,7 @@ struct TuningSettings {
   bool fingerTracking = true; // toolsFingerTracking       Fingerbewegung der virtuellen Hand
 
   bool enhancedHaptics = true; // useEnhancedHaptics  aus = Sonys Original-Vibration
+  bool poseLog = false;        // toolsPoseLog        nur waehrend des Controller-Tests: rohe Posen als CSV (siehe App)
   int hapticTest = 0;          // toolsHapticTest     neuer Wert = beide Controller kurz (0,6 s) vibrieren
   int ledExtra = 1;            // toolsLedExtra      -3..10  LED-Ringe je Phase so viele Teilschritte (~0,105 ms) laenger/kuerzer
   int hapticStrength = 100;  // toolsHapticStrength 0..200  Vibrationsstaerke in %
@@ -36,6 +37,9 @@ public:
 
   /** Zitterfilter und Neigung auf eine Controller-Pose anwenden. side: 0 = links, 1 = rechts. */
   static vr::DriverPose_t FilterPose(int side, const vr::DriverPose_t &pose);
+
+  /** Rohe Sensorwerte (Beschleunigung, Drehrate) eines Controllers fuer die Aufzeichnung des Controller-Tests (toolsPoseLog). */
+  static void LogImu(bool isLeft, const int16_t (&accel)[3], const int16_t (&gyro)[3]);
 
   /** Vibrations-Bauteil eines Controllers, wie Sonys Treiber es angelegt hat (fuer den Testimpuls). */
   static vr::VRInputComponentHandle_t HapticComponent(vr::PropertyContainerHandle_t container);

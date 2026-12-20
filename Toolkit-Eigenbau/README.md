@@ -18,4 +18,6 @@
 | `useEnhancedHaptics` | aus = Sonys Original-Vibration, live umschaltbar |
 | `toolsHapticPitch`, `toolsHapticTest` | Tonhöhe, Testimpuls |
 
-Diagnosezeilen in `vrserver.txt`: `[LedDiag]` (sichtbare Kameras/LEDs je Sekunde, auch je Kamera: 0 = unten links, 1 = unten rechts).
+Diagnosezeile in `vrserver.txt`: `[LedDiag]` (sichtbare Kameras/LEDs je Sekunde, auch je Kamera: 0 = unten links, 1 = unten rechts).
+
+Aufzeichnung für den Controller-Test: `toolsPoseLog` (nur während des Tests an) schreibt rohe Positionen und Sensorwerte nach `%LOCALAPPDATA%\PSVR2-Master-Toolkit` (`psvr2_pose_L/R.csv`, `psvr2_imu_L/R.csv`).

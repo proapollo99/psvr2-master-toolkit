@@ -2,6 +2,11 @@
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
 
+## [2.3.0] – 2026-12-20
+### Hinzugefügt
+- Controller-Test: Positions-Aufzeichnung des Treibers samt Beschleunigungssensor, in der Auswertung je Sprung: Fehler der Kamera-Ortung oder echte Bewegung.
+- Treiber: Einstellung `toolsPoseLog` (nur während des Tests an) schreibt rohe Positionen und Sensorwerte nach `%LOCALAPPDATA%\PSVR2-Master-Toolkit`.
+
 ## [2.2.1] – 2026-12-20
 ### Geändert
 - Name unter dem Programmtitel entfernt.

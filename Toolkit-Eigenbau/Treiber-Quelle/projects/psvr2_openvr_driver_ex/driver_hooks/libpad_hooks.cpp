@@ -812,6 +812,11 @@ void libpad_deviceThreadHook(PadContext *padContext) {
               ProcessedControllerState controllerState = {};
 
               g_fn_parseSenseInputReport(padContext, pSingleReport, static_cast<uint32_t>(reportStride), isBt, &controllerState);
+              {
+                const int16_t accel[3] = {controllerState.accelerometerX, controllerState.accelerometerY, controllerState.accelerometerZ};
+                const int16_t gyro[3] = {controllerState.angularVelocityX, controllerState.angularVelocityY, controllerState.angularVelocityZ};
+                ControllerTuning::LogImu(isLeft, accel, gyro);
+              }
 
               SenseController &senseController = SenseController::GetControllerByIsLeft(isLeft);
               uint32_t devTimeMicros = controllerState.deviceTimestamp / k_unSenseUnitsPerMicrosecond;

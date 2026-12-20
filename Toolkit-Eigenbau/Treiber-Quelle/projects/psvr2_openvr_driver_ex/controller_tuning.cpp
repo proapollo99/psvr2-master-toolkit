@@ -4,9 +4,13 @@
 #include "hmd_math.h"
 #include "utils/driver_settings.h"
 
+#include <windows.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -41,6 +45,39 @@ struct PoseFilterState {
 };
 std::mutex g_poseMutex[2];
 std::mutex g_hapticMutex;
+
+// Legt die Datei in %LOCALAPPDATA%\\PSVR2-Master-Toolkit neu an (die App liest sie nach dem Test).
+bool OpenLog(const char *name, const char *header, FILE **file) {
+  char base[MAX_PATH];
+  size_t n = 0;
+  if (getenv_s(&n, base, sizeof(base), "LOCALAPPDATA") != 0 || n == 0) return false;
+  std::string dir = std::string(base) + "\\PSVR2-Master-Toolkit";
+  CreateDirectoryA(dir.c_str(), nullptr);
+  if (fopen_s(file, (dir + "\\" + name).c_str(), "w") != 0 || !*file) { *file = nullptr; return false; }
+  fputs(header, *file);
+  return true;
+}
+
+// Aufzeichnung der rohen Posen (vor dem Zitterfilter) fuer den Controller-Test der App: nur solange toolsPoseLog an ist.
+// Datei je Controller in %LOCALAPPDATA%\\PSVR2-Master-Toolkit, bei jedem Einschalten neu, begrenzt auf 200000 Zeilen.
+void LogPose(int side, bool on, const vr::DriverPose_t &p) { // unter g_poseMutex[side]
+  static FILE *files[2] = {};
+  static int rows[2] = {};
+  if (!on) {
+    if (files[side]) { fclose(files[side]); files[side] = nullptr; }
+    rows[side] = 0;
+    return;
+  }
+  if (rows[side] >= 200000) return;
+  if (!files[side]) {
+    if (!OpenLog(side ? "psvr2_pose_R.csv" : "psvr2_pose_L.csv", "ms;timeOffset;result;valid;px;py;pz;vx;vy;vz\n", &files[side])) { rows[side] = 200000; return; }
+  }
+  const double ms = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count() / 1000.0;
+  fprintf(files[side], "%.3f;%.6f;%d;%d;%.5f;%.5f;%.5f;%.4f;%.4f;%.4f\n", ms, p.poseTimeOffset, static_cast<int>(p.result), p.poseIsValid ? 1 : 0, p.vecPosition[0],
+          p.vecPosition[1], p.vecPosition[2], p.vecVelocity[0], p.vecVelocity[1], p.vecVelocity[2]);
+  fflush(files[side]); // die App liest die Datei gleich nach dem Test
+  rows[side]++;
+}
 
 std::map<vr::PropertyContainerHandle_t, vr::VRInputComponentHandle_t> g_haptics;
 PoseFilterState g_pose[2];
@@ -86,9 +123,31 @@ TuningSettings ControllerTuning::Settings() {
     s.enhancedHaptics = DriverSettings::GetBool("useEnhancedHaptics", true);
     s.hapticTest = DriverSettings::GetInt32("toolsHapticTest", 0);
     s.ledExtra = Clamp(DriverSettings::GetInt32("toolsLedExtra", 1), -3, 10); // unter -3 nie: Kameras sehen sonst zu wenig
+    s.poseLog = DriverSettings::GetBool("toolsPoseLog", false);
     g_settings = s;
   }
   return g_settings;
+}
+
+void ControllerTuning::LogImu(bool isLeft, const int16_t (&accel)[3], const int16_t (&gyro)[3]) {
+  static std::mutex mutex[2];
+  static FILE *files[2] = {};
+  static int rows[2] = {};
+  const int side = isLeft ? 0 : 1;
+  const bool on = Settings().poseLog;
+  std::lock_guard<std::mutex> lock(mutex[side]);
+  if (!on) {
+    if (files[side]) { fclose(files[side]); files[side] = nullptr; }
+    rows[side] = 0;
+    return;
+  }
+  if (rows[side] >= 400000) return;
+  if (!files[side]) {
+    if (!OpenLog(side ? "psvr2_imu_R.csv" : "psvr2_imu_L.csv", "ms;ax;ay;az;gx;gy;gz\n", &files[side])) { rows[side] = 400000; return; }
+  }
+  const double ms = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count() / 1000.0;
+  fprintf(files[side], "%.3f;%d;%d;%d;%d;%d;%d\n", ms, accel[0], accel[1], accel[2], gyro[0], gyro[1], gyro[2]);
+  if (++rows[side] % 100 == 0) fflush(files[side]); // Rest wird beim Ausschalten geschrieben
 }
 
 vr::VRInputComponentHandle_t ControllerTuning::HapticComponent(vr::PropertyContainerHandle_t container) {
@@ -111,6 +170,8 @@ vr::DriverPose_t ControllerTuning::FilterPose(int side, const vr::DriverPose_t &
 
   std::lock_guard<std::mutex> lock(g_poseMutex[side]);
   PoseFilterState &st = g_pose[side];
+
+  LogPose(side, s.poseLog, p);
 
   if (s.poseSmoothing <= 0 || !p.poseIsValid || p.result != vr::TrackingResult_Running_OK) {
     st.init = false;

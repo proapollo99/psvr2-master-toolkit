@@ -57,6 +57,7 @@ public sealed class ControllerPage : PageBase
         ev.Children.Add(_events);
         if (_events.Children.Count == 0) _events.Children.Add(Ui.Status(Level.Info, "Noch keine Ereignisse."));
         if (_tech != null && !busy) Add(TechCard());
+        if (_pose != null && !busy) Add(PoseCard());
         Add(Ui.Card("Ereignisse", ev, "Neueste oben. „Treiber“ = Meldung des PSVR2-Treibers, sonst live gemessen."));
 
         var bt = new StackPanel();
@@ -104,7 +105,7 @@ public sealed class ControllerPage : PageBase
     {
         if (_cts != null || _camCts != null) return;
         if (!SteamVr.Running) { MessageBox.Show("SteamVR läuft nicht. Bitte erst SteamVR starten, Brille aufsetzen und einen Controller einschalten.", "PSVR2 Master Toolkit", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-        _camResult = null; _tech = null; _camCts = new CancellationTokenSource();
+        _camResult = null; _tech = null; _pose = null; _camCts = new CancellationTokenSource();
         _camStep.Text = "Vorbereiten …"; _camHint.Text = ""; _camInstr.Text = ""; _camLive.Children.Clear(); _camMap.Show(null);
         Refresh();
         try
@@ -165,8 +166,43 @@ public sealed class ControllerPage : PageBase
     // ---------------------------------------------------------------- Tausch-Test (welcher Controller ist es?)
     const int SwapSecs = 60;
     TechStats.Result _tech;
+    Dictionary<string, PoseLog.Side> _pose;
 
     async Task ReadTech(DateTime from) => _tech = await Task.Run(() => TechStats.Read(from));
+
+    /// <summary>Positions-Aufzeichnung des Treibers auswerten (der Treiber schliesst seine Dateien erst beim naechsten Messwert).</summary>
+    async Task ReadPose(DateTime from, DateTime to, IReadOnlyList<CtlEvent> events)
+    {
+        PoseLog.Enable(false);
+        await Task.Delay(1200);
+        _pose = await Task.Run(() => PoseLog.Read(from, to, events));
+    }
+
+    UIElement PoseCard()
+    {
+        var sp = new StackPanel();
+        var tiles = new WrapPanel();
+        var findings = new List<(string name, PoseLog.Finding f)>();
+        foreach (var (name, s) in _pose.OrderBy(p => p.Key))
+        {
+            if (s.Samples == 0) { tiles.Children.Add(Ui.Metric(name, "–", "keine Aufzeichnung (Eigenbau-Treiber aktiv?)", Level.Info)); continue; }
+            tiles.Children.Add(Ui.Metric($"{name} · Positionen", $"{s.Samples}", $"{Ui.N(s.Hz, 0)} pro Sekunde · {s.ImuSamples} Sensorwerte", Level.Info));
+            tiles.Children.Add(Ui.Metric($"{name} · Sprünge im Treiber", $"{s.DriverSteps}", "Schritte ab 8 cm zwischen zwei Positionen", s.DriverSteps == 0 ? Level.Ok : Level.Warn));
+            findings.AddRange(s.Findings.Select(f => (name, f)));
+        }
+        sp.Children.Add(tiles);
+        if (findings.Count == 0) sp.Children.Add(Ui.Status(Level.Ok, "Keine Sprünge in der App gemessen – nichts zu vergleichen."));
+        else
+        {
+            int cam = findings.Count(x => x.f.Cause == PoseLog.Cause.CameraError), real = findings.Count(x => x.f.Cause == PoseLog.Cause.RealMotion);
+            sp.Children.Add(Ui.Status(cam > 0 ? Level.Warn : Level.Info, $"{findings.Count} Sprünge: {cam}× Fehler der Kamera-Ortung, {real}× echte Bewegung, {findings.Count - cam - real}× nicht zuzuordnen."));
+            foreach (var (name, f) in findings.OrderByDescending(x => x.f.Time))
+                sp.Children.Add(Ui.Status(f.Cause == PoseLog.Cause.CameraError ? Level.Warn : Level.Info,
+                    $"{f.Time:HH:mm:ss.fff}  {name}: App maß {f.AppCm:F0} cm · Treiber: {Ui.N(f.DriverCm, 0)} cm in {Ui.N(f.StepMs, 0)} ms · Sensor: Ausschlag {Ui.N(f.ImuG, 1)} g, nötig wären mindestens {Ui.N(f.RequiredG, 0)} g. {PoseLog.CauseText(f.Cause)}"));
+        }
+        sp.Children.Add(Ui.Status(Level.Info, "Aufgezeichnet wird, was der Treiber von Sony bekommt (vor jedem Filter), und der Beschleunigungssensor im Controller. 1 g ist hier der typische Wert der Aufzeichnung. Zum Vergleich unsere Einschätzung: normale Handbewegungen liegen bei wenigen g."));
+        return Ui.Card("Positions-Aufzeichnung zum letzten Test", sp, "Zeigt, ob ein Sprung schon in der Kamera-Ortung entsteht oder ob sich der Controller wirklich bewegt hat.");
+    }
 
     UIElement TechCard()
     {
@@ -214,7 +250,7 @@ public sealed class ControllerPage : PageBase
     {
         if (_cts != null || _camCts != null) return;
         if (!SteamVr.Running) { MessageBox.Show("SteamVR läuft nicht. Bitte erst SteamVR starten, Brille aufsetzen und beide Controller einschalten.", "PSVR2 Master Toolkit", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-        _swapResult = null; _result = null; _tech = null; _events.Children.Clear(); _eventCount = 0; _live.Children.Clear();
+        _swapResult = null; _result = null; _tech = null; _pose = null; _events.Children.Clear(); _eventCount = 0; _live.Children.Clear();
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
         using var hud = new HeadsetOverlay();
@@ -236,10 +272,13 @@ public sealed class ControllerPage : PageBase
                 if (res.PausedSeconds > SwapSecs / 2) throw new InvalidOperationException("Die Brille war zu lange abgesetzt – Test bitte wiederholen.");
                 return res;
             }
+            PoseLog.Enable(true);
+            await Task.Delay(800, ct);
             var since = DateTime.Now;
             var a = await Phase("Durchgang 1 von 2", "Halte die Controller normal, links in der linken Hand. Bewege sie wie beim Spielen.");
             var b = await Phase("Jetzt tauschen", "Nimm den linken Controller in die rechte Hand und den rechten in die linke. Dann genauso bewegen.");
             await ReadTech(since);
+            await ReadPose(since, DateTime.Now, a.Events.Concat(b.Events).ToList());
             Tell("Fertig", "Du kannst die Controller zurücktauschen.");
             await Task.Run(() => Speech.Wait());
             int l1 = SwapTest.Jumps(a.Events, "Links"), r1 = SwapTest.Jumps(a.Events, "Rechts");
@@ -252,14 +291,14 @@ public sealed class ControllerPage : PageBase
         }
         catch (OperationCanceledException) { _status.Text = "Abgebrochen."; }
         catch (Exception ex) { AppLog.Bad(ex.Message); _status.Text = ex.Message; MessageBox.Show(ex.Message, "PSVR2 Master Toolkit", MessageBoxButton.OK, MessageBoxImage.Warning); }
-        finally { _cts.Dispose(); _cts = null; Refresh(); }
+        finally { PoseLog.Enable(false); _cts.Dispose(); _cts = null; Refresh(); }
     }
 
     async Task Start()
     {
         if (_cts != null || _camCts != null) return;
         if (!SteamVr.Running) { MessageBox.Show("SteamVR läuft nicht. Bitte erst SteamVR starten und die Controller einschalten.", "PSVR2 Master Toolkit", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-        _result = null; _tech = null; _events.Children.Clear(); _eventCount = 0; _live.Children.Clear();
+        _result = null; _tech = null; _pose = null; _events.Children.Clear(); _eventCount = 0; _live.Children.Clear();
         _cts = new CancellationTokenSource();
         Refresh();
         try
@@ -268,8 +307,12 @@ public sealed class ControllerPage : PageBase
             chk.Live += (list, s, total) => Dispatcher.BeginInvoke(() => ShowLive(list, s, total));
             chk.EventFound += e => Dispatcher.BeginInvoke(() => AddEvent(e));
             _status.Text = "Suche Controller ...";
+            PoseLog.Enable(true);
+            await Task.Delay(800, _cts.Token);        // der Treiber liest die Einstellung alle 0,5 s
+            var rec = DateTime.Now;
             _result = await chk.Run(_secs, _cts.Token);
             await ReadTech(DateTime.Now.AddSeconds(-_result.Seconds));
+            await ReadPose(rec, DateTime.Now, _result.Events);
             _events.Children.Clear(); _eventCount = 0;
             foreach (var e in _result.Events) AddEvent(e);
             if (_result.Controllers.Count == 0) AppLog.Warn("Controller-Test: kein Controller gefunden – eingeschaltet und mit SteamVR verbunden?");
@@ -278,7 +321,7 @@ public sealed class ControllerPage : PageBase
         }
         catch (OperationCanceledException) { _status.Text = "Abgebrochen."; }
         catch (Exception ex) { AppLog.Bad(ex.Message); _status.Text = ex.Message; MessageBox.Show(ex.Message, "PSVR2 Master Toolkit", MessageBoxButton.OK, MessageBoxImage.Warning); }
-        finally { _cts.Dispose(); _cts = null; Refresh(); }
+        finally { PoseLog.Enable(false); _cts.Dispose(); _cts = null; Refresh(); }
     }
 
     void ShowLive(List<CtlStats> list, int s, int total)
