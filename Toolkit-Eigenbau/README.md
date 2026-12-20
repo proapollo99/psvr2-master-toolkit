@@ -18,4 +18,4 @@
 | `useEnhancedHaptics` | aus = Sonys Original-Vibration, live umschaltbar |
 | `toolsHapticPitch`, `toolsHapticTest` | Tonhöhe, Testimpuls |
 
-Diagnosezeilen in `vrserver.txt`: `[LedDiag]` (sichtbare Kameras/LEDs je Sekunde), `[HaptikDiag]` (Sonys Vibrationspaket). Mit `toolsPoseLog` schreibt der Treiber die rohen Controller-Posen nach `Steam\logs\psvr2_pose_L.csv`/`_R.csv`.
+Diagnosezeilen in `vrserver.txt`: `[LedDiag]` (sichtbare Kameras/LEDs je Sekunde, auch je Kamera: 0 = unten links, 1 = unten rechts).

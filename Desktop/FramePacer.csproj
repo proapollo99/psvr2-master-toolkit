@@ -19,7 +19,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>de</SatelliteResourceLanguages>
-    <Version>2.1.0</Version>
+    <Version>2.2.0</Version>
     <!-- Installer legt eine eigene .NET-Laufzeit in App\dotnet ab (kein Download noetig); fehlt sie, gilt die installierte -->
     <AppHostDotNetSearch>AppRelative;Global;EnvironmentVariable</AppHostDotNetSearch>
     <AppHostRelativeDotNet>dotnet</AppHostRelativeDotNet>

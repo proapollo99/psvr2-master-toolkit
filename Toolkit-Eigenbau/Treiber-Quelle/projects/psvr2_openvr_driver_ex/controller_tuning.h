@@ -21,9 +21,8 @@ struct TuningSettings {
   bool fingerTracking = true; // toolsFingerTracking       Fingerbewegung der virtuellen Hand
 
   bool enhancedHaptics = true; // useEnhancedHaptics  aus = Sonys Original-Vibration
-  int hapticTest = 0;          // toolsHapticTest     neuer Wert = beide Controller 1 s vibrieren
+  int hapticTest = 0;          // toolsHapticTest     neuer Wert = beide Controller kurz (0,6 s) vibrieren
   int ledExtra = 1;            // toolsLedExtra      -3..10  LED-Ringe je Phase so viele Teilschritte (~0,105 ms) laenger/kuerzer
-  bool poseLog = false;        // toolsPoseLog        Diagnose: rohe Posen als CSV in Steam\logs
   int hapticStrength = 100;  // toolsHapticStrength 0..200  Vibrationsstaerke in %
   int hapticPitch = 100;     // toolsHapticPitch    25..150  Tonhoehe der erweiterten Haptik in % (<100 = tiefer)
 

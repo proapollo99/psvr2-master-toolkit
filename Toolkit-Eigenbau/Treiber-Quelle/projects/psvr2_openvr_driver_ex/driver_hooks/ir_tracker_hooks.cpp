@@ -53,10 +53,11 @@ std::atomic<int32_t> IrTrackerHooks::g_controllerLedCount[2] = {0, 0};
 std::atomic<uint64_t> IrTrackerHooks::g_opticalFrameIndex[2] = {0, 0};
 
 // Diagnose Sicht/Stabilitaet: je Sekunde eine Zeile pro Controller (0 = rechts, 1 = links, wie in libpad_hooks)
-static void LogVisibility(uint32_t controllerIdx, int cameras, int32_t leds) {
+static void LogVisibility(uint32_t controllerIdx, int cameras, int32_t leds, const int32_t (&perCam)[4]) {
   struct Window {
     ULONGLONG start = 0;
     int frames = 0, ledSum = 0, ledMin = INT32_MAX, byCameras[5] = {};
+    int camFrames[4] = {}, camLeds[4] = {};
   };
   static Window windows[2];
   Window &w = windows[controllerIdx];
@@ -69,12 +70,17 @@ static void LogVisibility(uint32_t controllerIdx, int cameras, int32_t leds) {
   w.ledSum += leds;
   w.ledMin = leds < w.ledMin ? leds : w.ledMin;
   w.byCameras[cameras]++;
+  for (int i = 0; i < 4; i++) {
+    w.camFrames[i] += perCam[i] > 0;
+    w.camLeds[i] += perCam[i];
+  }
 
   if (now - w.start >= 1000) {
     if (w.ledSum > 0) {
-      Util::DriverLog("[LedDiag] {} Bilder/s={} LEDs mittel={:.1f} min={} Bilder mit 0/1/2/3/4 Kameras={}/{}/{}/{}/{}", controllerIdx == 1 ? "L" : "R",
+      Util::DriverLog("[LedDiag] {} Bilder/s={} LEDs mittel={:.1f} min={} Bilder mit 0/1/2/3/4 Kameras={}/{}/{}/{}/{} je Kamera Bilder={}/{}/{}/{} LEDs={}/{}/{}/{}", controllerIdx == 1 ? "L" : "R",
                       w.frames * 1000 / static_cast<int>(now - w.start), static_cast<double>(w.ledSum) / w.frames, w.ledMin, w.byCameras[0], w.byCameras[1],
-                      w.byCameras[2], w.byCameras[3], w.byCameras[4]);
+                      w.byCameras[2], w.byCameras[3], w.byCameras[4], w.camFrames[0], w.camFrames[1], w.camFrames[2], w.camFrames[3], w.camLeds[0], w.camLeds[1],
+                      w.camLeds[2], w.camLeds[3]);
     }
     w = Window{};
     w.start = now;
@@ -89,6 +95,7 @@ static void IrTracker__AssociateLEDsHook(void *pContext, void *pOpticalData) {
     uint8_t *pControllerData = reinterpret_cast<uint8_t *>(pOpticalData) + (controllerIdx * 0x5A44);
     int32_t currentLedCount = 0;
     int camerasSeeing = 0;
+    int32_t perCam[4] = {};
 
     for (int cam = 0; cam < 4; cam++) {
       const int32_t before = currentLedCount;
@@ -103,11 +110,12 @@ static void IrTracker__AssociateLEDsHook(void *pContext, void *pOpticalData) {
           }
         }
       }
+      perCam[cam] = currentLedCount - before;
       if (currentLedCount > before) {
         camerasSeeing++;
       }
     }
-    LogVisibility(controllerIdx, camerasSeeing, currentLedCount);
+    LogVisibility(controllerIdx, camerasSeeing, currentLedCount, perCam);
     IrTrackerHooks::g_controllerLedCount[controllerIdx] = currentLedCount;
     IrTrackerHooks::g_opticalFrameIndex[controllerIdx]++;
   }

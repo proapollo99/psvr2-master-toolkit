@@ -104,7 +104,7 @@ public sealed class ControllerPage : PageBase
     {
         if (_cts != null || _camCts != null) return;
         if (!SteamVr.Running) { MessageBox.Show("SteamVR läuft nicht. Bitte erst SteamVR starten, Brille aufsetzen und einen Controller einschalten.", "PSVR2 Master Toolkit", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-        _camResult = null; _camCts = new CancellationTokenSource();
+        _camResult = null; _tech = null; _camCts = new CancellationTokenSource();
         _camStep.Text = "Vorbereiten …"; _camHint.Text = ""; _camInstr.Text = ""; _camLive.Children.Clear(); _camMap.Show(null);
         Refresh();
         try
@@ -214,7 +214,7 @@ public sealed class ControllerPage : PageBase
     {
         if (_cts != null || _camCts != null) return;
         if (!SteamVr.Running) { MessageBox.Show("SteamVR läuft nicht. Bitte erst SteamVR starten, Brille aufsetzen und beide Controller einschalten.", "PSVR2 Master Toolkit", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-        _swapResult = null; _result = null; _events.Children.Clear(); _eventCount = 0; _live.Children.Clear();
+        _swapResult = null; _result = null; _tech = null; _events.Children.Clear(); _eventCount = 0; _live.Children.Clear();
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
         using var hud = new HeadsetOverlay();
@@ -259,7 +259,7 @@ public sealed class ControllerPage : PageBase
     {
         if (_cts != null || _camCts != null) return;
         if (!SteamVr.Running) { MessageBox.Show("SteamVR läuft nicht. Bitte erst SteamVR starten und die Controller einschalten.", "PSVR2 Master Toolkit", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-        _result = null; _events.Children.Clear(); _eventCount = 0; _live.Children.Clear();
+        _result = null; _tech = null; _events.Children.Clear(); _eventCount = 0; _live.Children.Clear();
         _cts = new CancellationTokenSource();
         Refresh();
         try

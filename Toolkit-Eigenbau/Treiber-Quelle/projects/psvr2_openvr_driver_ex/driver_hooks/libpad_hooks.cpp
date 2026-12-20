@@ -12,7 +12,6 @@
 #include "utils/hook_lib.h"
 
 #include <cstdint>
-#include <unordered_map>
 #include <hidsdi.h>
 #include <hidpi.h>
 
@@ -571,26 +570,7 @@ int32_t libpad_SendOutputReportHook(int32_t device, const uint8_t *buffer, uint1
       return libpad_SendOutputReport(device, buffer, size);
     }
     controller.SetTrackingControllerSettings(reinterpret_cast<const SenseControllerPCModePacket_t *>(buffer));
-    // Diagnose Vibrationsstaerke: was Sony an den Controller schickt, nur bei Aenderung und begrenzt
-    {
-      const auto &p = *reinterpret_cast<const SenseControllerPCModePacket_t *>(buffer);
-      const auto &s = p.settings;
-      uint8_t head[3];
-      memcpy(head, &s, sizeof(head)); // Schalterbits (2 Byte) und rumbleIntensity
-      const uint32_t key = p.mode | (head[0] << 8) | (head[1] << 16) | (static_cast<uint32_t>(head[2]) << 24);
-      static std::unordered_map<int32_t, std::pair<uint32_t, uint8_t>> last;
-      static std::mutex logMutex;
-      static int lines = 0;
-      std::scoped_lock lock(logMutex);
-      const std::pair<uint32_t, uint8_t> now{key, static_cast<uint8_t>(s.hapticsIntensityReduction)};
-      if (lines < 300 && last[device] != now) {
-        last[device] = now;
-        lines++;
-        Util::DriverLog("[HaptikDiag] pad={} mode={:#x} bits={:#x},{:#x} rumbleIntensity={} hapticsReduction={}", device, p.mode, head[0], head[1],
-                        s.rumbleIntensity, static_cast<int>(s.hapticsIntensityReduction));
-      }
-    }
-    // Erweiterte Haptik aus: Sonys Paket unveraendert senden (Sonys Original-Vibration), live umschaltbar
+    // Erweiterte Haptik aus: Sonys Paket senden (Original-Vibration), live umschaltbar
     // Vibrationsstaerke: Sony steuert ueber rumbleIntensity (beobachtet 4..20 von 255), da ist reichlich Luft nach oben
     const auto tuning = ControllerTuning::Settings();
     if (!tuning.enhancedHaptics) {

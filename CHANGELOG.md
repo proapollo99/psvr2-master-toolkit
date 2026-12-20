@@ -2,8 +2,13 @@
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
 
-## [2.2.0] – 2026-12-19
+## [2.2.0] – 2026-12-20
 ### Hinzugefügt
+- Controller: Tausch-Test (welcher Controller springt?) und Technik-Übersicht nach jedem Test.
+- Vibration: Stärke 0–200 %, Tonhöhe, sofort spürbare Vorschau mit gemeinsamem „Übernehmen“.
+- Regler „Leuchtdauer der Ringe“ (Standard: Toolkit + 0,1 ms).
+- Treiber: Vibration live umschaltbar, sicherer Abbruch beim Lesen (CancelIo), Uhren-Synchronisation aus PSVR2Toolkit, Sicht-Diagnose je Kamera.
+- Lizenz wieder GNU GPL v3; vollständige Treiberquelle im Repo.
 - Übersicht: Karte „Wichtigste Einstellungen“; Motion Smoothing grün (aus) / rot (an).
 - Spiele: OpenVR/OpenXR-Erkennung (auch außerhalb von Steam) und Foveated Rendering pro Spiel als Schalter.
 - System: alle Windows-Einstellungen mit Rot/Grün und einem Knopf (zusätzlich Energieplan, PCIe-Energiesparen, Ruhezustand).

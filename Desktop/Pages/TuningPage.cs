@@ -79,7 +79,7 @@ public sealed class TuningPage : PageBase
         ledSlider.ValueChanged += (_, _) => LedWarn();
         LedWarn();
         mv.Children.Add(Ui.Row("Leuchtdauer der Ringe", ledTune,
-            "Zeit je Blitz im Vergleich zum Toolkit. Standard: +0,11 ms. Ab +0,32 ms leuchten die Ringe eingeschwungen so lang wie bei Sony. Länger kostet Akku. Kürzer als −0,32 ms geht nicht. Wirkt beim nächsten Einregeln, sicher nach einem SteamVR-Neustart."));
+            "Zeit je Blitz im Vergleich zum Toolkit. Standard: +0,10 ms. Ab +0,32 ms leuchten die Ringe eingeschwungen so lang wie bei Sony. Länger kostet Akku. Kürzer als −0,32 ms geht nicht. Wirkt beim nächsten Einregeln, sicher nach einem SteamVR-Neustart."));
         mv.Children.Add(ledWarn);
         mv.Children.Add(Ui.Row("Handwinkel", Ui.Tune(-45, 45, I("toolsPosePitchDeg", 0), 1, v => $"{v:+0;−0;0}°", v => Set("toolsPosePitchDeg", (int)v, 0, "handwinkel"), 0),
             "Neigt Hand, Waffe und Laserpointer gegenüber dem Controller. Plus = zeigt weiter nach oben. Hilft, wenn der Zeiger beim natürlichen Halten zu tief oder zu hoch zielt."));
@@ -116,7 +116,12 @@ public sealed class TuningPage : PageBase
         Button apply = null, discard = null;
         void Draft(string key, JsonNode v)
         {
-            if (!_saved.ContainsKey(key)) _saved[key] = VrConfig.Section(VrConfig.Read(), Sec)?[key]?.DeepClone();
+            if (!_saved.ContainsKey(key))
+            {
+                // Lesen kann scheitern, waehrend SteamVR die Datei schreibt: dann diese Bewegung auslassen
+                try { _saved[key] = VrConfig.Section(VrConfig.Read(), Sec)?[key]?.DeepClone(); }
+                catch (InvalidOperationException ex) { AppLog.Warn(ex.Message); return; }
+            }
             _draft[key] = v;
             apply.IsEnabled = discard.IsEnabled = true;
             TestSoon();
@@ -257,12 +262,11 @@ public sealed class TuningPage : PageBase
     {
         _testTimer?.Stop();
         if (_draft.Count == 0) return;
-        try
-        {
-            if (SteamVr.Running)
-                foreach (var key in _draft.Keys) VrConfig.SetLive(Sec, key, _saved.GetValueOrDefault(key)?.DeepClone());
-        }
-        catch (Exception ex) { AppLog.Warn("Vibrations-Vorschau nicht zurückgesetzt: " + ex.Message); }
+        // Je Wert einzeln: scheitert einer (z. B. Vorschau noch nie gesendet), werden die uebrigen trotzdem zurueckgesetzt
+        if (SteamVr.Running)
+            foreach (var key in _draft.Keys)
+                try { VrConfig.SetLive(Sec, key, _saved.GetValueOrDefault(key)?.DeepClone()); }
+                catch (Exception ex) { AppLog.Warn($"Vorschau „{key}“ nicht zurückgesetzt: {ex.Message}"); }
         _draft.Clear(); _saved.Clear();
     }
 

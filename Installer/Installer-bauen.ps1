@@ -53,11 +53,15 @@ foreach ($lic in 'LICENSE.txt', 'ThirdPartyNotices.txt') { if (Test-Path (Join-P
 Say 'Eigenbau-Treiber und offizielle Toolkit-Dateien'
 $tkT = Join-Path $P 'Toolkit-Eigenbau\Treiber'; $tkF = Join-Path $P 'Toolkit-Eigenbau\Toolkit-Dateien'
 New-Item -ItemType Directory -Force $tkT, $tkF | Out-Null
-Copy-Item (Join-Path $Proj 'Toolkit-Eigenbau\PSVR2Toolkit\out\build\relwithdebinfo\bin\driver_playstation_vr2.dll') $tkT
+# Treiberquelle: lokaler Klon PSVR2Toolkit oder die mitgelieferte Treiber-Quelle aus dem Repo
+$src = 'PSVR2Toolkit', 'Treiber-Quelle' | ForEach-Object { Join-Path $Proj "Toolkit-Eigenbau\$_" } |
+    Where-Object { Test-Path (Join-Path $_ 'out\build\relwithdebinfo\bin\driver_playstation_vr2.dll') } | Select-Object -First 1
+if (-not $src) { throw 'Treiber nicht gebaut: zuerst Toolkit-Eigenbau\build.cmd ausführen.' }
+Copy-Item (Join-Path $src 'out\build\relwithdebinfo\bin\driver_playstation_vr2.dll') $tkT
 foreach ($f in 'libcrossipc.dll','libusb-1.0.dll','psvr2_toolkit_capi.dll','psvr2_toolkit_capi_loader.dll','psvr2_toolkit_capi_test.exe','psvr2_toolkit_legacy_ipc_server.exe','SDL3.dll','PSVR2Toolkit.VRCFT.dll','module.json') {
     if (Test-Path (Join-Path $bin $f)) { Copy-Item (Join-Path $bin $f) $tkF } else { Write-Warning "fehlt: $f" }
 }
-Copy-Item (Join-Path $Proj 'Toolkit-Eigenbau\PSVR2Toolkit\LICENSE') (Join-Path $P 'Toolkit-Eigenbau\LICENSE-PSVR2Toolkit.txt')
+Copy-Item (Join-Path $src 'LICENSE') (Join-Path $P 'Toolkit-Eigenbau\LICENSE-PSVR2Toolkit.txt')
 
 Say 'Toolkit-Einrichtungsprogramm (Blick-Kalibrierung) und Foveated-Modul'
 Copy-Item (Join-Path $Proj 'Werkzeuge') (Join-Path $P 'Werkzeuge') -Recurse -Force
