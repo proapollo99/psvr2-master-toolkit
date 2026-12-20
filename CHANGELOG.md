@@ -2,6 +2,11 @@
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
 
+## [2.2.1] – 2026-12-20
+### Geändert
+- Name unter dem Programmtitel entfernt.
+- Feinabstimmung: Hinweis „Hand-Tracking ohne Controller“ entfernt.
+
 ## [2.2.0] – 2026-12-20
 ### Hinzugefügt
 - Controller: Tausch-Test (welcher Controller springt?) und Technik-Übersicht nach jedem Test.

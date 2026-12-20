@@ -89,7 +89,6 @@
                     <DockPanel Margin="14,10,14,14">
                         <StackPanel DockPanel.Dock="Top" Margin="6,0,0,10">
                             <TextBlock Text="PSVR2 Master Toolkit" FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock Text="© 2026 U.Meder" Style="{StaticResource MutedText}" FontSize="12" Margin="0,2,0,0"/>
                         </StackPanel>
                         <Border DockPanel.Dock="Bottom" Background="{StaticResource Card}" CornerRadius="{StaticResource Radius}" Padding="12,10">
                             <StackPanel>

@@ -205,7 +205,6 @@ public sealed class TuningPage : PageBase
         // ---- Grenzen
         var no = new StackPanel();
         no.Children.Add(Ui.Status(Level.Info, "Links/Rechts tauschen: Die Sense-Controller sind je Hand geformt (Tasten, Leuchtring, Halteform). Für Linkshänder bitte die Einstellung im jeweiligen Spiel nutzen – dort werden Waffe/Werkzeug richtig auf die andere Hand gelegt."));
-        no.Children.Add(Ui.Status(Level.Info, "Hand-Tracking ohne Controller: Weder Sonys PC-Treiber noch das Toolkit können das. Die Kameras der Brille liefern dafür keine Handerkennung – das wäre ein eigenes, sehr großes Projekt mit Bilderkennung."));
         Add(Ui.Card("Nicht möglich", no));
 
         // ---- Zuruecksetzen

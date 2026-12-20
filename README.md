@@ -1,7 +1,7 @@
 # PSVR2 Master Toolkit
 
 Windows-App zum **Einstellen, Prüfen und Messen der PlayStation VR2 am PC** (SteamVR + PS VR2 PC-Adapter).
-Version **2.2.0** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePacer*
+Version **2.2.1** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePacer*
 
 > Freie Software unter der GNU GPL v3 (siehe [Lizenz](#lizenz)).
 
