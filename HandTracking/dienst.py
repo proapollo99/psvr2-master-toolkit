@@ -5,7 +5,7 @@ Voraussetzung: SteamVR laeuft, Headset getragen."""
 import argparse, os, pickle, ctypes, mmap, struct, subprocess, sys, time, numpy as np, cv2, openvr, mediapipe as mp
 from concurrent.futures import ThreadPoolExecutor, wait
 from mediapipe.tasks.python import vision, BaseOptions
-import geom, steuerung, handposen, armband
+import geom, steuerung, handposen, armband, spielhand
 from tracker import Tracker
 from retarget import m2q, q2m
 
@@ -235,6 +235,11 @@ def spiel_laeuft():
     try: return int(openvr.VRApplications().getCurrentSceneProcessId())
     except Exception: return 0
 
+def spiel_schluessel():
+    """Anwendungsschluessel des laufenden VR-Spiels (z. B. steam.app.868020), '' = keins/unbekannt."""
+    try: return openvr.VRApplications().getApplicationKeyByProcessId(spiel_laeuft())
+    except Exception: return ""
+
 def main(argv=None):
     a = argumente(sys.argv[1:] if argv is None else argv)
     if a.modus or a.aussehen:
@@ -255,6 +260,7 @@ def main(argv=None):
     form = [handposen.Formwahl("left"), handposen.Formwahl("right")]
     mkal = armband.MarkerKalib(); mletzt = [None, None]; mstat = {"gesehen": 0, "gelernt": 0, "getragen": 0}   # Armband-Marker
     sink = [None, None]                                                   # letzte frische Hand je Seite (Kopfraum) fuer absinken()   # Handform-Variante des Rendermodells je Seite
+    spiel, anpassung = None, None                              # Anpassung an das laufende Spiel (spielhand.py)
     ctrl_idx, t_suche = [None, None], -1e9; qpf = qpc_frequenz(); tc_vorher = 0.0; fehler = 0
     mm = mmap.mmap(-1, FEED_SIZE, tagname=a.feed)
     handle = cam.acquireVideoStreamingService(hmd); puffer = [(ctypes.c_ubyte * size)(), (ctypes.c_ubyte * size)()]; last = -1
@@ -371,10 +377,13 @@ def main(argv=None):
                         if neu[s] != ctrl_idx[s]:
                             kal[s] = steuerung.ControllerKalib(); print(f"Controller {'links' if s == 0 else 'rechts'}: Geraet {neu[s]}", flush=True)
                     ctrl_idx = neu
+                    if (k := (spiel_laeuft(), spiel_schluessel())) != spiel:
+                        spiel, anpassung = k, spielhand.fuer(k[1]); print(f"Spiel: {k[1] or 'keins'}, Handanpassung {'an' if anpassung else 'aus'}", flush=True)
                 cp = controller_posen(vs, ctrl_idx, time.perf_counter() - tc)
                 frisch_k = list(frisch)                              # von der Kamera gesehen (ohne Armband)
                 if kp is not None: out, frisch = armband_lage(out, frisch, mk_px, Rk, tk, mkal, mletzt, mstat)
                 if kp is not None: out = absinken(out, frisch, Rk, tk, tc, sink)
+                if anpassung is not None: out = [o if o is None else anpassung(s, o, tc) for s, o in enumerate(out)]
                 teile = []; gekoppelt = False
                 for s in (0, 1):
                     var = form[s].update(out[s]["lm"] if frisch[s] else None, out[s].get("p2d") if frisch[s] else None) << 16    # Treiber zeigt das passend gebeugte Handmodell

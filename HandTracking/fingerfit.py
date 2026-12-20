@@ -58,13 +58,14 @@ class FingerFit:
         w = np.cumsum(x[..., :3], -1)[..., None]; d = np.cos(w) * p[..., None, :] + np.sin(w) * fl[..., None, :]
         return self.b[:, None] + np.cumsum(d * self.l[..., None], -2)
 
-    def __call__(self, P, strahlen, now, maske=None):
+    def __call__(self, P, strahlen, now, maske=None, pose=None, groesse=None):
         """P (21,3) trianguliert, strahlen = ((d, o), (d, o)) je Auge im selben Raum -> P mit den Fingern des Modells (oder P, wenn es nicht geht)."""
-        r = self.rt.pose(P)
+        r = self.rt.pose(P) if pose is None else pose
         if r is None: return P
         pos, R = r; L = np.linalg.norm(P[[5, 9, 13, 17]] - P[0], axis=1).mean() / np.linalg.norm(self.rt.Pr[[7, 12, 17, 22]] - self.rt.Pr[1], axis=1).mean()
         dt = now - self.t; neu = self.x is None or not 0 < dt < HALTEN
         self.groesse += (0.02 if not neu else 0.2) * (float(np.clip(L, 0.75, 1.3)) - self.groesse); self.t = now
+        if groesse is not None: self.groesse = groesse
         loc = (P - pos) @ R / self.groesse; xt = self.winkel(loc); self.lerne(loc, xt)
         if neu: self.x = xt.copy(); V = np.stack([np.diag(s ** 2) for s in STREU])
         else: V = self.V + np.eye(5) * (self.TEMPO ** 2 * dt) * (STREU / G(45))[:, None, :] ** 2
@@ -98,6 +99,6 @@ class FingerFit:
             res = np.concatenate([np.einsum("fkab,nfkb->nfka", E, Q - o) - kn[None, :, None] for E, o, kn in B], -1)       # (6, 5, 3, 4)
             e = res[0]; w = gew[..., None] * np.minimum(1.0, 2.5 * self.SIGMA / np.maximum(np.abs(e), 1e-9)) / self.SIGMA ** 2
             if i == lauf: return x, A, (w * e ** 2).mean((1, 2))
-            w = w.reshape(5, 12); J = np.moveaxis((res[1:] - e) / eps, 0, -1).reshape(5, 12, 5)
-            A = np.einsum("fi,fia,fib->fab", w, J, J) + Vi; g = np.einsum("fi,fia,fi->fa", w, J, e.reshape(5, 12)) + np.einsum("fab,fb->fa", Vi, x - x0)
+            n = 6 * len(B); w = w.reshape(5, n); J = np.moveaxis((res[1:] - e) / eps, 0, -1).reshape(5, n, 5)
+            A = np.einsum("fi,fia,fib->fab", w, J, J) + Vi; g = np.einsum("fi,fia,fi->fa", w, J, e.reshape(5, n)) + np.einsum("fab,fb->fa", Vi, x - x0)
             x = np.clip(x - np.linalg.solve(A, g[..., None])[..., 0], UNTEN, OBEN)

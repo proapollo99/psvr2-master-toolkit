@@ -5,17 +5,18 @@ import ctypes, csv, os, subprocess, sys, time, openvr
 from datetime import datetime
 import dienst
 HIER = os.path.dirname(os.path.abspath(__file__)); AUF = os.path.join(HIER, "aufnahmen"); PY = sys.executable
-SCHRITTE = [("Handruecken", "Halte beide Hände mit gespreizten Fingern vor dich. Schau, ob Handgelenke und Arme richtig sitzen.", 12),
-            ("Drehen", "Dreh beide Hände langsam hin und her.", 12),
+SCHRITTE = [("Handruecken", "Halte beide Hände mit gespreizten Fingern vor dich, Handrücken zu dir. Mach langsam Fäuste und wieder auf.", 14),
+            ("Handflaeche", "Dreh jetzt die Handflächen zu dir. Mach wieder langsam Fäuste und wieder auf.", 16),
+            ("Pinch", "Jetzt der Pinch-Griff. Daumen und Zeigefinger zusammen und wieder auf, mehrmals, mit beiden Händen.", 16),
+            ("PinchFlaeche", "Nochmal Pinch, aber mit den Handflächen zu dir.", 14),
             ("Einzelfinger", "Beuge jetzt jeden Finger einzeln, erst links, dann rechts.", 22),
-            ("Ruhig", "Halte beide Hände ganz ruhig. Achte auf das Zittern.", 10),
+            ("Haengen", "Lass die Arme locker hängen und heb sie dann wieder. Dreimal.", 20),
             ("Schnell", "Beweg beide Hände schnell hin und her, auf und ab.", 12),
-            ("Haengen", "Lass die Arme locker hängen und heb sie dann wieder.", 14),
-            ("Kopf", "Halte die Hände still und beweg nur den Kopf, nach links, rechts, oben und unten.", 12),
             ("Kreuzen", "Kreuze die Hände langsam und nimm sie wieder auseinander. Zweimal.", 14),
             ("KreuzenSchnell", "Und jetzt schnell kreuzen und wieder auseinander, mehrmals.", 12),
-            ("Controller", "Nimm beide Controller in die Hände und beweg sie. Schau, ob die Hände daran sitzen.", 30),
-            ("Ablegen", "Leg die Controller wieder ab und zeig beide Hände.", 15)]
+            ("Kopf", "Halte die Hände still und beweg nur den Kopf, nach links, rechts, oben und unten.", 12),
+            ("Controller", "Nimm beide Controller in die Hände und beweg sie. Schau, ob die Hände daran sitzen.", 25),
+            ("Ablegen", "Leg die Controller wieder ab und zeig beide Hände.", 12)]
 
 def valid():
     import mmap, struct

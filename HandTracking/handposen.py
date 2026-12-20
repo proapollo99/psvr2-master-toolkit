@@ -95,7 +95,7 @@ class Formwahl:
     def update(self, Q, p2d=None):
         if Q is None: return self.k
         m = merkmale(np.asarray(Q))
-        if p2d is not None and m[5] < 1.8: m[5] = min(m[5], p2d)        # Bildabstand (Tracker.pinch_2d), 3D nur als Plausibilitaet
+        if p2d is not None and m[5] < 1.8: m[5] = min(m[5], p2d)        # Bildabstand (Tracker.pinch), 3D nur als Plausibilitaet
         x = [m[0], m[1], m[2], (m[3] + m[4]) / 2]
         neu = [self._stufe(f, x[f]) for f in range(4)]
         k = STUFEN.index(tuple(neu))
