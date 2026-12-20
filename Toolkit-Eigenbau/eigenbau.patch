@@ -1,0 +1,1019 @@
+diff --git a/projects/psvr2_openvr_driver_ex/CMakeLists.txt b/projects/psvr2_openvr_driver_ex/CMakeLists.txt
+index 7875d60..2f3ecbf 100644
+--- a/projects/psvr2_openvr_driver_ex/CMakeLists.txt
++++ b/projects/psvr2_openvr_driver_ex/CMakeLists.txt
+@@ -27,6 +27,7 @@ add_library(psvr2_openvr_driver_ex SHARED
+ 
+   caesar_usb_thread.cpp
+   command_thread.cpp
++  controller_tuning.cpp
+   device_provider_proxy.cpp
+   driver_context_proxy.cpp
+   driver_host_proxy.cpp
+diff --git a/projects/psvr2_openvr_driver_ex/controller_tuning.cpp b/projects/psvr2_openvr_driver_ex/controller_tuning.cpp
+new file mode 100644
+index 0000000..5beea76
+--- /dev/null
++++ b/projects/psvr2_openvr_driver_ex/controller_tuning.cpp
+@@ -0,0 +1,371 @@
++#include "controller_tuning.h"
++
++#include "driver_host_proxy.h"
++#include "jump_filter.h"
++#include "hmd_math.h"
++#include "utils/driver_settings.h"
++
++#include <algorithm>
++#include <chrono>
++#include <cmath>
++#include <cstring>
++#include <map>
++#include <mutex>
++#include <set>
++#include <string>
++#include <unordered_map>
++#include <vector>
++
++namespace psvr2_toolkit {
++
++namespace {
++
++using Clock = std::chrono::steady_clock;
++constexpr double kPi = 3.14159265358979323846;
++
++// ------------------------------------------------------------------ Einstellungen (zwischengespeichert)
++std::mutex g_settingsMutex;
++TuningSettings g_settings;
++Clock::time_point g_settingsRead{};
++
++int Clamp(int v, int lo, int hi) { return std::max(lo, std::min(hi, v)); }
++
++// ------------------------------------------------------------------ Zitterfilter (One-Euro-Filter)
++// Langsame, kleine Bewegungen (Handzittern) werden stark geglaettet, schnelle Bewegungen bleiben direkt.
++struct PoseFilterState {
++  bool init = false;
++  Clock::time_point t{};
++  double pos[3]{}, vel[3]{}, angVel[3]{};
++  vr::HmdQuaternion_t rot{1, 0, 0, 0};
++  double raw[3]{};                 // letzte echte Position
++  double dv[3]{}, dw[3]{};         // richtungstreu geglaettete Geschwindigkeiten (Zittern hebt sich auf, echte Bewegung nicht)
++};
++std::mutex g_poseMutex[2];
++std::mutex g_hapticMutex;
++JumpFilter g_jump[2]; // unter g_poseMutex
++Clock::time_point g_jumpTime[2];
++std::map<vr::PropertyContainerHandle_t, vr::VRInputComponentHandle_t> g_haptics;
++PoseFilterState g_pose[2];
++
++double Alpha(double cutoffHz, double dt) {
++  double tau = 1.0 / (2.0 * kPi * cutoffHz);
++  return 1.0 / (1.0 + tau / dt);
++}
++
++vr::HmdQuaternion_t Nlerp(vr::HmdQuaternion_t a, vr::HmdQuaternion_t b, double t) {
++  double dot = a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
++  if (dot < 0) { b = {-b.w, -b.x, -b.y, -b.z}; }
++  vr::HmdQuaternion_t r{a.w + (b.w - a.w) * t, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
++  double n = std::sqrt(r.w * r.w + r.x * r.x + r.y * r.y + r.z * r.z);
++  if (n < 1e-9) return b;
++  return {r.w / n, r.x / n, r.y / n, r.z / n};
++}
++
++double AngleBetween(const vr::HmdQuaternion_t &a, const vr::HmdQuaternion_t &b) {
++  double dot = std::fabs(a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z);
++  return 2.0 * std::acos(std::min(1.0, dot));
++}
++
++} // namespace
++
++TuningSettings ControllerTuning::Settings() {
++  std::lock_guard<std::mutex> lock(g_settingsMutex);
++  auto now = Clock::now();
++  if (g_settingsRead == Clock::time_point{} || now - g_settingsRead > std::chrono::milliseconds(500)) {
++    g_settingsRead = now;
++    TuningSettings s;
++    s.poseSmoothing = Clamp(DriverSettings::GetInt32("toolsPoseSmoothing", 0), 0, 100);
++    s.posePitchDeg = Clamp(DriverSettings::GetInt32("toolsPosePitchDeg", 0), -45, 45);
++    s.stickDeadzone = Clamp(DriverSettings::GetInt32("toolsStickDeadzone", 0), 0, 50);
++    s.stickCurve = Clamp(DriverSettings::GetInt32("toolsStickCurve", 100), 50, 300);
++    s.triggerStart = Clamp(DriverSettings::GetInt32("toolsTriggerStart", 0), 0, 60);
++    s.triggerEnd = Clamp(DriverSettings::GetInt32("toolsTriggerEnd", 100), 40, 100);
++    if (s.triggerEnd <= s.triggerStart + 10) s.triggerEnd = std::min(100, s.triggerStart + 10);
++    s.fingerGain = Clamp(DriverSettings::GetInt32("toolsFingerGain", 100), 25, 400);
++    s.fingerTracking = DriverSettings::GetBool("toolsFingerTracking", true);
++    s.hapticPitch = Clamp(DriverSettings::GetInt32("toolsHapticPitch", 100), 25, 150);
++    s.enhancedHaptics = DriverSettings::GetBool("useEnhancedHaptics", true);
++    s.hapticTest = DriverSettings::GetInt32("toolsHapticTest", 0);
++    s.jumpHoldMs = Clamp(DriverSettings::GetInt32("toolsJumpHold", 0), 0, 200);
++    g_settings = s;
++  }
++  return g_settings;
++}
++
++vr::VRInputComponentHandle_t ControllerTuning::HapticComponent(vr::PropertyContainerHandle_t container) {
++  std::lock_guard<std::mutex> lock(g_hapticMutex);
++  auto it = g_haptics.find(container);
++  return it == g_haptics.end() ? vr::k_ulInvalidInputComponentHandle : it->second;
++}
++
++vr::DriverPose_t ControllerTuning::FilterPose(int side, const vr::DriverPose_t &pose) {
++  TuningSettings s = Settings();
++  vr::DriverPose_t p = pose;
++  side = side ? 1 : 0;
++
++  // Neigung: lokale Drehung um die Querachse des Controllers (wirkt auf Hand, Zeiger und Laser gleichermassen)
++  if (s.posePitchDeg != 0) {
++    double a = s.posePitchDeg * kPi / 180.0;
++    vr::HmdQuaternion_t off{std::cos(a / 2), std::sin(a / 2), 0, 0};
++    p.qDriverFromHeadRotation = HmdMath::QuaternionMultiply(p.qDriverFromHeadRotation, off);
++  }
++
++  std::lock_guard<std::mutex> lock(g_poseMutex[side]);
++  PoseFilterState &st = g_pose[side];
++
++  // Sprungfilter vor dem Zitterfilter
++  if (s.jumpHoldMs <= 0 || !p.poseIsValid || p.result != vr::TrackingResult_Running_OK) {
++    g_jump[side].Reset();
++  } else {
++    const auto t = Clock::now();
++    g_jump[side].Apply(p.vecPosition, p.vecVelocity, std::chrono::duration<double>(t - g_jumpTime[side]).count(), s.jumpHoldMs / 1000.0);
++    g_jumpTime[side] = t;
++  }
++
++  if (s.poseSmoothing <= 0 || !p.poseIsValid || p.result != vr::TrackingResult_Running_OK) {
++    st.init = false;
++    return p;
++  }
++
++  auto now = Clock::now();
++  if (!st.init) {
++    st.init = true; st.t = now;
++    for (int i = 0; i < 3; i++) { st.pos[i] = p.vecPosition[i]; st.vel[i] = p.vecVelocity[i]; st.angVel[i] = p.vecAngularVelocity[i]; }
++    st.rot = p.qRotation;
++    for (int i = 0; i < 3; i++) { st.raw[i] = p.vecPosition[i]; st.dv[i] = 0; st.dw[i] = 0; }
++    return p;
++  }
++  double dt = std::chrono::duration<double>(now - st.t).count();
++  st.t = now;
++  dt = std::max(0.0005, std::min(0.1, dt));
++
++  // Sprung (Neuerfassung, Neuausrichtung): sofort uebernehmen statt hinterherzuziehen
++  double dx = p.vecPosition[0] - st.pos[0], dy = p.vecPosition[1] - st.pos[1], dz = p.vecPosition[2] - st.pos[2];
++  double dist = std::sqrt(dx * dx + dy * dy + dz * dz);
++  double ang = AngleBetween(st.rot, p.qRotation);
++  if (dist > 0.15 || ang > 0.6) {
++    for (int i = 0; i < 3; i++) { st.pos[i] = p.vecPosition[i]; st.vel[i] = p.vecVelocity[i]; st.angVel[i] = p.vecAngularVelocity[i]; }
++    st.rot = p.qRotation;
++    for (int i = 0; i < 3; i++) { st.raw[i] = p.vecPosition[i]; st.dv[i] = 0; st.dw[i] = 0; }
++    return p;
++  }
++
++  // Begrenzter Zitterfilter – verfaelscht keine Eingaben:
++  //  * Die Ausgabe darf hoechstens posTh / angTh vom echten Wert abweichen (harte Grenze, wird nie ueberschritten).
++  //  * Innerhalb dieser Grenze wird geglaettet (das ist das Handzittern), danach laeuft sie zuegig auf den echten Wert zurueck.
++  //  * Bei schneller Bewegung steigt die Grenzfrequenz stark an -> praktisch ungefiltert, keine Verzoegerung.
++  double k = s.poseSmoothing / 100.0;
++  double posTh = 0.0006 + 0.0024 * k;                       // 0,6 .. 3,0 mm
++  double angTh = (0.15 + 0.65 * k) * kPi / 180.0;           // 0,15 .. 0,8 Grad
++  double minCut = 8.0 * std::pow(0.25, k);                  // 8 .. 2 Hz Rueckkehr zum echten Wert
++  double aD = Alpha(1.0, dt);
++  for (int i = 0; i < 3; i++) {
++    st.dv[i] += aD * ((p.vecPosition[i] - st.raw[i]) / dt - st.dv[i]);
++    st.dw[i] += aD * (p.vecAngularVelocity[i] - st.dw[i]);
++    st.raw[i] = p.vecPosition[i];
++  }
++  double speed = std::sqrt(st.dv[0] * st.dv[0] + st.dv[1] * st.dv[1] + st.dv[2] * st.dv[2]);
++  double angSpeed = std::sqrt(st.dw[0] * st.dw[0] + st.dw[1] * st.dw[1] + st.dw[2] * st.dw[2]);
++  double aPos = Alpha(minCut + 60.0 * speed, dt);   // 0,2 m/s -> +12 Hz
++  double aRot = Alpha(minCut + 6.0 * angSpeed, dt); // 2 rad/s -> +12 Hz
++
++  // Position: erst glaetten, dann harte Grenze erzwingen
++  double e[3];
++  for (int i = 0; i < 3; i++) st.pos[i] += aPos * (p.vecPosition[i] - st.pos[i]);
++  for (int i = 0; i < 3; i++) e[i] = p.vecPosition[i] - st.pos[i];
++  double eLen = std::sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
++  if (eLen > posTh) for (int i = 0; i < 3; i++) st.pos[i] += e[i] * (1.0 - posTh / eLen);
++
++  // Drehung: ebenso
++  st.rot = Nlerp(st.rot, p.qRotation, aRot);
++  double eAng = AngleBetween(st.rot, p.qRotation);
++  if (eAng > angTh) st.rot = Nlerp(st.rot, p.qRotation, 1.0 - angTh / eAng);
++
++  for (int i = 0; i < 3; i++) {
++    st.vel[i] += aPos * (p.vecVelocity[i] - st.vel[i]);
++    st.angVel[i] += aRot * (p.vecAngularVelocity[i] - st.angVel[i]);
++    p.vecPosition[i] = st.pos[i];
++    p.vecVelocity[i] = st.vel[i];
++    p.vecAngularVelocity[i] = st.angVel[i];
++  }
++  p.qRotation = st.rot;
++  return p;
++}
++
++// ==================================================================== Eingaben (Sticks, Trigger, Finger, Skelett)
++namespace {
++
++enum class Kind { Other, StickX, StickY, Trigger, FingerSensor, Touch, Skeleton };
++
++struct Component {
++  vr::PropertyContainerHandle_t container = vr::k_ulInvalidPropertyContainer;
++  Kind kind = Kind::Other;
++};
++
++struct ContainerState {
++  float stickX = 0, stickY = 0;
++  vr::VRInputComponentHandle_t xHandle = vr::k_ulInvalidInputComponentHandle, yHandle = vr::k_ulInvalidInputComponentHandle;
++  std::set<vr::VRInputComponentHandle_t> touching;
++  std::map<std::pair<vr::VRInputComponentHandle_t, int>, std::vector<vr::VRBoneTransform_t>> relaxed; // offene Hand je Skelett/Bewegungsbereich
++};
++
++std::mutex g_inputMutex;
++std::unordered_map<vr::VRInputComponentHandle_t, Component> g_components;
++std::map<vr::PropertyContainerHandle_t, ContainerState> g_containers;
++
++bool EndsWith(const std::string &s, const char *suffix) {
++  size_t n = std::strlen(suffix);
++  return s.size() >= n && s.compare(s.size() - n, n, suffix) == 0;
++}
++
++Kind Classify(const char *pchName) {
++  std::string n = pchName ? pchName : "";
++  if (n.find("_stick/") != std::string::npos && EndsWith(n, "/x")) return Kind::StickX;
++  if (n.find("_stick/") != std::string::npos && EndsWith(n, "/y")) return Kind::StickY;
++  if (n == "/input/l2/value" || n == "/input/r2/value") return Kind::Trigger;
++  if (n.find("_sensor/value") != std::string::npos) return Kind::FingerSensor;
++  if (EndsWith(n, "/touch")) return Kind::Touch;
++  return Kind::Other;
++}
++
++void Remember(vr::PropertyContainerHandle_t c, const char *name, vr::VRInputComponentHandle_t *pHandle, Kind kind) {
++  if (!pHandle || *pHandle == vr::k_ulInvalidInputComponentHandle) return;
++  std::lock_guard<std::mutex> lock(g_inputMutex);
++  g_components[*pHandle] = {c, kind};
++  auto &cs = g_containers[c];
++  if (kind == Kind::StickX) cs.xHandle = *pHandle;
++  if (kind == Kind::StickY) cs.yHandle = *pHandle;
++}
++
++bool IsController(vr::PropertyContainerHandle_t c) {
++  auto t = DriverHostProxy::Instance()->GetDeviceType(c);
++  return t == DeviceType::SenseControllerLeft || t == DeviceType::SenseControllerRight;
++}
++
++// Radiale Totzone + Kennlinie auf beide Achsen; liefert den angepassten Wert der gefragten Achse
++float StickAxis(const TuningSettings &s, float x, float y, bool wantX) {
++  double r = std::sqrt(double(x) * x + double(y) * y);
++  if (r < 1e-6) return 0.0f;
++  double dz = s.stickDeadzone / 100.0;
++  double rc = std::min(1.0, r);
++  double m = rc <= dz ? 0.0 : (rc - dz) / (1.0 - dz);
++  m = std::pow(m, s.stickCurve / 100.0);
++  double f = m / r;
++  return float((wantX ? x : y) * f);
++}
++
++} // namespace
++
++DriverInputProxy *DriverInputProxy::Instance() {
++  static DriverInputProxy instance;
++  return &instance;
++}
++
++vr::EVRInputError DriverInputProxy::CreateBooleanComponent(vr::PropertyContainerHandle_t ulContainer, const char *pchName, vr::VRInputComponentHandle_t *pHandle) {
++  auto r = m_pReal->CreateBooleanComponent(ulContainer, pchName, pHandle);
++  if (r == vr::VRInputError_None) Remember(ulContainer, pchName, pHandle, Classify(pchName));
++  return r;
++}
++
++vr::EVRInputError DriverInputProxy::UpdateBooleanComponent(vr::VRInputComponentHandle_t ulComponent, bool bNewValue, double fTimeOffset) {
++  {
++    std::lock_guard<std::mutex> lock(g_inputMutex);
++    auto it = g_components.find(ulComponent);
++    if (it != g_components.end() && it->second.kind == Kind::Touch) {
++      auto &cs = g_containers[it->second.container];
++      if (bNewValue) cs.touching.insert(ulComponent); else cs.touching.erase(ulComponent);
++    }
++  }
++  return m_pReal->UpdateBooleanComponent(ulComponent, bNewValue, fTimeOffset);
++}
++
++vr::EVRInputError DriverInputProxy::CreateScalarComponent(vr::PropertyContainerHandle_t ulContainer, const char *pchName, vr::VRInputComponentHandle_t *pHandle,
++                                                          vr::EVRScalarType eType, vr::EVRScalarUnits eUnits) {
++  auto r = m_pReal->CreateScalarComponent(ulContainer, pchName, pHandle, eType, eUnits);
++  if (r == vr::VRInputError_None) Remember(ulContainer, pchName, pHandle, Classify(pchName));
++  return r;
++}
++
++vr::EVRInputError DriverInputProxy::UpdateScalarComponent(vr::VRInputComponentHandle_t ulComponent, float fNewValue, double fTimeOffset) {
++  float v = fNewValue;
++  Kind kind = Kind::Other;
++  vr::PropertyContainerHandle_t c = vr::k_ulInvalidPropertyContainer;
++  {
++    std::lock_guard<std::mutex> lock(g_inputMutex);
++    auto it = g_components.find(ulComponent);
++    if (it != g_components.end()) { kind = it->second.kind; c = it->second.container; }
++    if (kind == Kind::StickX || kind == Kind::StickY) {
++      auto &cs = g_containers[c];
++      if (kind == Kind::StickX) cs.stickX = fNewValue; else cs.stickY = fNewValue;
++    }
++  }
++  if (kind == Kind::Other || !IsController(c)) return m_pReal->UpdateScalarComponent(ulComponent, v, fTimeOffset);
++
++  TuningSettings s = ControllerTuning::Settings();
++  switch (kind) {
++  case Kind::StickX:
++  case Kind::StickY:
++    if (s.stickDeadzone > 0 || s.stickCurve != 100) {
++      float x, y;
++      { std::lock_guard<std::mutex> lock(g_inputMutex); auto &cs = g_containers[c]; x = cs.stickX; y = cs.stickY; }
++      v = StickAxis(s, x, y, kind == Kind::StickX);
++    }
++    break;
++  case Kind::Trigger:
++    if (s.triggerStart > 0 || s.triggerEnd < 100) {
++      double a = s.triggerStart / 100.0, b = s.triggerEnd / 100.0;
++      v = float(std::max(0.0, std::min(1.0, (fNewValue - a) / (b - a))));
++    }
++    break;
++  case Kind::FingerSensor:
++    if (s.fingerGain != 100) v = std::max(0.0f, std::min(1.0f, fNewValue * s.fingerGain / 100.0f));
++    break;
++  default:
++    break;
++  }
++  return m_pReal->UpdateScalarComponent(ulComponent, v, fTimeOffset);
++}
++
++vr::EVRInputError DriverInputProxy::CreateHapticComponent(vr::PropertyContainerHandle_t ulContainer, const char *pchName, vr::VRInputComponentHandle_t *pHandle) {
++  auto r = m_pReal->CreateHapticComponent(ulContainer, pchName, pHandle);
++  if (r == vr::VRInputError_None && pHandle) {
++    std::lock_guard<std::mutex> lock(g_hapticMutex);
++    g_haptics[ulContainer] = *pHandle;
++  }
++  return r;
++}
++
++vr::EVRInputError DriverInputProxy::CreateSkeletonComponent(vr::PropertyContainerHandle_t ulContainer, const char *pchName, const char *pchSkeletonPath,
++                                                            const char *pchBasePosePath, vr::EVRSkeletalTrackingLevel eSkeletalTrackingLevel,
++                                                            const vr::VRBoneTransform_t *pGripLimitTransforms, uint32_t unGripLimitTransformCount,
++                                                            vr::VRInputComponentHandle_t *pHandle) {
++  auto r = m_pReal->CreateSkeletonComponent(ulContainer, pchName, pchSkeletonPath, pchBasePosePath, eSkeletalTrackingLevel, pGripLimitTransforms,
++                                            unGripLimitTransformCount, pHandle);
++  if (r == vr::VRInputError_None) Remember(ulContainer, pchName, pHandle, Kind::Skeleton);
++  return r;
++}
++
++vr::EVRInputError DriverInputProxy::UpdateSkeletonComponent(vr::VRInputComponentHandle_t ulComponent, vr::EVRSkeletalMotionRange eMotionRange,
++                                                            const vr::VRBoneTransform_t *pTransforms, uint32_t unTransformCount) {
++  TuningSettings s = ControllerTuning::Settings();
++  std::vector<vr::VRBoneTransform_t> frozen;
++  {
++    std::lock_guard<std::mutex> lock(g_inputMutex);
++    auto it = g_components.find(ulComponent);
++    if (it != g_components.end() && pTransforms && unTransformCount > 0) {
++      auto &cs = g_containers[it->second.container];
++      auto key = std::make_pair(ulComponent, int(eMotionRange));
++      // Offene Hand merken: kein Finger liegt auf einer Taste/einem Sensor
++      if (cs.touching.empty()) cs.relaxed[key].assign(pTransforms, pTransforms + unTransformCount);
++      // Fingerbewegung aus: immer die gemerkte offene Hand senden
++      if (!s.fingerTracking) {
++        auto f = cs.relaxed.find(key);
++        if (f != cs.relaxed.end() && f->second.size() == unTransformCount) frozen = f->second;
++      }
++    }
++  }
++  if (!frozen.empty()) return m_pReal->UpdateSkeletonComponent(ulComponent, eMotionRange, frozen.data(), unTransformCount);
++  return m_pReal->UpdateSkeletonComponent(ulComponent, eMotionRange, pTransforms, unTransformCount);
++}
++
++} // namespace psvr2_toolkit
+diff --git a/projects/psvr2_openvr_driver_ex/controller_tuning.h b/projects/psvr2_openvr_driver_ex/controller_tuning.h
+new file mode 100644
+index 0000000..1878d17
+--- /dev/null
++++ b/projects/psvr2_openvr_driver_ex/controller_tuning.h
+@@ -0,0 +1,82 @@
++#pragma once
++
++// Eigenbau PSVR2-Tools: Feinabstimmung der Sense-Controller.
++// Alle Werte liegen im Abschnitt "playstation_vr2_ex" der steamvr.vrsettings und sind standardmaessig neutral –
++// dann verhaelt sich der Treiber exakt wie das Original-Toolkit. Aenderungen wirken live (Abfrage alle 0,5 s).
++
++#include <openvr_driver.h>
++
++#include <cstdint>
++
++namespace psvr2_toolkit {
++
++struct TuningSettings {
++  int poseSmoothing = 0;     // toolsPoseSmoothing   0..100  begrenzter Zitterfilter (0 = aus, max. 3 mm / 0,8 Grad Abweichung)
++  int posePitchDeg = 0;      // toolsPosePitchDeg  -45..45   Neigung der Hand/des Zeigers in Grad (+ = nach oben)
++  int stickDeadzone = 0;     // toolsStickDeadzone   0..50   Totzone der Sticks in %
++  int stickCurve = 100;      // toolsStickCurve     50..300  Kennlinie (100 = linear, >100 = feiner um die Mitte)
++  int triggerStart = 0;      // toolsTriggerStart    0..60   L2/R2: ab hier beginnt der Weg (%)
++  int triggerEnd = 100;      // toolsTriggerEnd     40..100  L2/R2: hier ist voll gedrueckt (%)
++  int fingerGain = 100;      // toolsFingerGain     25..400  Empfindlichkeit der Finger-Naeherungssensoren (%)
++  bool fingerTracking = true; // toolsFingerTracking       Fingerbewegung der virtuellen Hand
++
++  bool enhancedHaptics = true; // useEnhancedHaptics  aus = Sonys Original-Vibration
++  int hapticTest = 0;          // toolsHapticTest     neuer Wert = beide Controller 1 s vibrieren
++  int jumpHoldMs = 0;          // toolsJumpHold       0..200  Sprungfilter: so lange wird ein Sprung ausgeglichen (0 = aus)
++  int hapticPitch = 100;     // toolsHapticPitch    25..150  Tonhoehe der erweiterten Haptik in % (<100 = tiefer)
++
++  bool PoseNeutral() const { return poseSmoothing <= 0 && posePitchDeg == 0; }
++};
++
++class ControllerTuning {
++public:
++  /** Aktuelle Einstellungen (zwischengespeichert, alle 0,5 s neu gelesen). */
++  static TuningSettings Settings();
++
++  /** Zitterfilter und Neigung auf eine Controller-Pose anwenden. side: 0 = links, 1 = rechts. */
++  static vr::DriverPose_t FilterPose(int side, const vr::DriverPose_t &pose);
++
++  /** Vibrations-Bauteil eines Controllers, wie Sonys Treiber es angelegt hat (fuer den Testimpuls). */
++  static vr::VRInputComponentHandle_t HapticComponent(vr::PropertyContainerHandle_t container);
++};
++
++/** Aufbau von IVRDriverInput_003 (diese Version nutzt der PS VR2-Treiber). */
++class IVRDriverInput003 {
++public:
++  virtual vr::EVRInputError CreateBooleanComponent(vr::PropertyContainerHandle_t ulContainer, const char *pchName, vr::VRInputComponentHandle_t *pHandle) = 0;
++  virtual vr::EVRInputError UpdateBooleanComponent(vr::VRInputComponentHandle_t ulComponent, bool bNewValue, double fTimeOffset) = 0;
++  virtual vr::EVRInputError CreateScalarComponent(vr::PropertyContainerHandle_t ulContainer, const char *pchName, vr::VRInputComponentHandle_t *pHandle,
++                                                  vr::EVRScalarType eType, vr::EVRScalarUnits eUnits) = 0;
++  virtual vr::EVRInputError UpdateScalarComponent(vr::VRInputComponentHandle_t ulComponent, float fNewValue, double fTimeOffset) = 0;
++  virtual vr::EVRInputError CreateHapticComponent(vr::PropertyContainerHandle_t ulContainer, const char *pchName, vr::VRInputComponentHandle_t *pHandle) = 0;
++  virtual vr::EVRInputError CreateSkeletonComponent(vr::PropertyContainerHandle_t ulContainer, const char *pchName, const char *pchSkeletonPath,
++                                                    const char *pchBasePosePath, vr::EVRSkeletalTrackingLevel eSkeletalTrackingLevel,
++                                                    const vr::VRBoneTransform_t *pGripLimitTransforms, uint32_t unGripLimitTransformCount,
++                                                    vr::VRInputComponentHandle_t *pHandle) = 0;
++  virtual vr::EVRInputError UpdateSkeletonComponent(vr::VRInputComponentHandle_t ulComponent, vr::EVRSkeletalMotionRange eMotionRange,
++                                                    const vr::VRBoneTransform_t *pTransforms, uint32_t unTransformCount) = 0;
++};
++
++/** Sitzt zwischen PS VR2-Treiber und SteamVR: Sticks, Trigger, Finger-Sensoren und Handskelett werden hier angepasst. */
++class DriverInputProxy : public IVRDriverInput003 {
++public:
++  static DriverInputProxy *Instance();
++  void SetDriverInput(void *pRealInput) { m_pReal = static_cast<IVRDriverInput003 *>(pRealInput); }
++
++  vr::EVRInputError CreateBooleanComponent(vr::PropertyContainerHandle_t ulContainer, const char *pchName, vr::VRInputComponentHandle_t *pHandle) override;
++  vr::EVRInputError UpdateBooleanComponent(vr::VRInputComponentHandle_t ulComponent, bool bNewValue, double fTimeOffset) override;
++  vr::EVRInputError CreateScalarComponent(vr::PropertyContainerHandle_t ulContainer, const char *pchName, vr::VRInputComponentHandle_t *pHandle,
++                                          vr::EVRScalarType eType, vr::EVRScalarUnits eUnits) override;
++  vr::EVRInputError UpdateScalarComponent(vr::VRInputComponentHandle_t ulComponent, float fNewValue, double fTimeOffset) override;
++  vr::EVRInputError CreateHapticComponent(vr::PropertyContainerHandle_t ulContainer, const char *pchName, vr::VRInputComponentHandle_t *pHandle) override;
++  vr::EVRInputError CreateSkeletonComponent(vr::PropertyContainerHandle_t ulContainer, const char *pchName, const char *pchSkeletonPath, const char *pchBasePosePath,
++                                            vr::EVRSkeletalTrackingLevel eSkeletalTrackingLevel, const vr::VRBoneTransform_t *pGripLimitTransforms,
++                                            uint32_t unGripLimitTransformCount, vr::VRInputComponentHandle_t *pHandle) override;
++  vr::EVRInputError UpdateSkeletonComponent(vr::VRInputComponentHandle_t ulComponent, vr::EVRSkeletalMotionRange eMotionRange, const vr::VRBoneTransform_t *pTransforms,
++                                            uint32_t unTransformCount) override;
++
++private:
++  IVRDriverInput003 *m_pReal = nullptr;
++};
++
++} // namespace psvr2_toolkit
+diff --git a/projects/psvr2_openvr_driver_ex/device_provider_proxy.cpp b/projects/psvr2_openvr_driver_ex/device_provider_proxy.cpp
+index e58fcd9..707c91d 100644
+--- a/projects/psvr2_openvr_driver_ex/device_provider_proxy.cpp
++++ b/projects/psvr2_openvr_driver_ex/device_provider_proxy.cpp
+@@ -72,9 +72,7 @@ vr::EVRInitError DeviceProviderProxy::Init(vr::IVRDriverContext *pDriverContext)
+ }
+ 
+ void DeviceProviderProxy::Cleanup() {
+-  if (DriverSettings::GetBool(STEAMVR_SETTINGS_USE_ENHANCED_HAPTICS, SETTING_USE_TOOLKIT_SYNC_DEFAULT_VALUE)) {
+-    SenseController::Destroy();
+-  }
++  SenseController::Destroy(); // immer: LED-Tracking-Reset laeuft im selben Thread
+ 
+   CommandThread::Stop();
+ 
+@@ -101,7 +99,7 @@ void DeviceProviderProxy::InitOnce() {
+   static bool isRunningOnWine = Util::IsRunningOnWine();
+ 
+   // Log ourselves here to show that we're proxied.
+-  Util::DriverLog("PlayStation VR2 Toolkit - v{}.{}.{} [{}]", DRIVER_VERSION_MAJOR, DRIVER_VERSION_MINOR, DRIVER_VERSION_PATCH, DRIVER_VERSION_BRANCH);
++  Util::DriverLog("PlayStation VR2 Toolkit - v{}.{}.{} [{}] (Eigenbau PSVR2-Tools, Feinabstimmung 1)",DRIVER_VERSION_MAJOR, DRIVER_VERSION_MINOR, DRIVER_VERSION_PATCH, DRIVER_VERSION_BRANCH);
+ #if DRIVER_IS_PRERELEASE
+   Util::DriverLog("You are using a pre-release build of PlayStation VR2 Toolkit, please report any issues that may occur to the developers!");
+ #elif DRIVER_IS_EXPERIMENTAL
+@@ -137,9 +135,7 @@ void DeviceProviderProxy::InitPatches() {
+ 
+ void DeviceProviderProxy::InitSystems() {
+   TriggerEffectManager::Instance()->Initialize();
+-  if (DriverSettings::GetBool(STEAMVR_SETTINGS_USE_ENHANCED_HAPTICS, SETTING_USE_TOOLKIT_SYNC_DEFAULT_VALUE)) {
+-    SenseController::Initialize();
+-  }
++  SenseController::Initialize(); // immer: LED-Tracking-Reset laeuft im selben Thread
+ }
+ 
+ } // namespace psvr2_toolkit
+diff --git a/projects/psvr2_openvr_driver_ex/driver_context_proxy.cpp b/projects/psvr2_openvr_driver_ex/driver_context_proxy.cpp
+index cf131a2..5968fa6 100644
+--- a/projects/psvr2_openvr_driver_ex/driver_context_proxy.cpp
++++ b/projects/psvr2_openvr_driver_ex/driver_context_proxy.cpp
+@@ -1,6 +1,9 @@
+ #include "driver_context_proxy.h"
+ 
+ #include "driver_host_proxy.h"
++#include "controller_tuning.h"
++
++#include <cstring>
+ 
+ namespace psvr2_toolkit {
+ 
+@@ -28,6 +31,13 @@ void *DriverContextProxy::GetGenericInterface(const char *pchInterfaceVersion, v
+     return pDriverHostProxy;
+   }
+ 
++  // Eigenbau PSVR2-Tools: Eingaben (Sticks, Trigger, Finger) des PS VR2-Treibers ueber unseren Filter leiten
++  if (result && strcmp("IVRDriverInput_003", pchInterfaceVersion) == 0) {
++    static DriverInputProxy *pInputProxy = DriverInputProxy::Instance();
++    pInputProxy->SetDriverInput(result);
++    return pInputProxy;
++  }
++
+   return result;
+ }
+ 
+diff --git a/projects/psvr2_openvr_driver_ex/driver_hooks/ir_tracker_hooks.cpp b/projects/psvr2_openvr_driver_ex/driver_hooks/ir_tracker_hooks.cpp
+index 486748a..7797d0e 100644
+--- a/projects/psvr2_openvr_driver_ex/driver_hooks/ir_tracker_hooks.cpp
++++ b/projects/psvr2_openvr_driver_ex/driver_hooks/ir_tracker_hooks.cpp
+@@ -52,6 +52,35 @@ static_assert(sizeof(IrTrackerModelDesc) == 0x30, "IrTrackerModelDesc size misma
+ std::atomic<int32_t> IrTrackerHooks::g_controllerLedCount[2] = {0, 0};
+ std::atomic<uint64_t> IrTrackerHooks::g_opticalFrameIndex[2] = {0, 0};
+ 
++// Diagnose Sicht/Stabilitaet: je Sekunde eine Zeile pro Controller (0 = rechts, 1 = links, wie in libpad_hooks)
++static void LogVisibility(uint32_t controllerIdx, int cameras, int32_t leds) {
++  struct Window {
++    ULONGLONG start = 0;
++    int frames = 0, ledSum = 0, ledMin = INT32_MAX, byCameras[5] = {};
++  };
++  static Window windows[2];
++  Window &w = windows[controllerIdx];
++
++  const ULONGLONG now = GetTickCount64();
++  if (w.start == 0) {
++    w.start = now;
++  }
++  w.frames++;
++  w.ledSum += leds;
++  w.ledMin = leds < w.ledMin ? leds : w.ledMin;
++  w.byCameras[cameras]++;
++
++  if (now - w.start >= 1000) {
++    if (w.ledSum > 0) {
++      Util::DriverLog("[LedDiag] {} Bilder/s={} LEDs mittel={:.1f} min={} Bilder mit 0/1/2/3/4 Kameras={}/{}/{}/{}/{}", controllerIdx == 1 ? "L" : "R",
++                      w.frames * 1000 / static_cast<int>(now - w.start), static_cast<double>(w.ledSum) / w.frames, w.ledMin, w.byCameras[0], w.byCameras[1],
++                      w.byCameras[2], w.byCameras[3], w.byCameras[4]);
++    }
++    w = Window{};
++    w.start = now;
++  }
++}
++
+ static void (*IrTracker__AssociateLEDs)(void *pContext, void *pOpticalData) = nullptr;
+ static void IrTracker__AssociateLEDsHook(void *pContext, void *pOpticalData) {
+   uint32_t controllerIdx = *reinterpret_cast<uint32_t *>(reinterpret_cast<uint8_t *>(pContext) + 8);
+@@ -59,8 +88,10 @@ static void IrTracker__AssociateLEDsHook(void *pContext, void *pOpticalData) {
+   if (controllerIdx < 2) {
+     uint8_t *pControllerData = reinterpret_cast<uint8_t *>(pOpticalData) + (controllerIdx * 0x5A44);
+     int32_t currentLedCount = 0;
++    int camerasSeeing = 0;
+ 
+     for (int cam = 0; cam < 4; cam++) {
++      const int32_t before = currentLedCount;
+       uint8_t *pCamData = pControllerData + (cam * 0x1688);
+       for (int ledId = 0; ledId < 17; ledId++) {
+         int16_t blobIndex = *reinterpret_cast<int16_t *>(pCamData + 0x1438 + (ledId * 2));
+@@ -72,7 +103,11 @@ static void IrTracker__AssociateLEDsHook(void *pContext, void *pOpticalData) {
+           }
+         }
+       }
++      if (currentLedCount > before) {
++        camerasSeeing++;
++      }
+     }
++    LogVisibility(controllerIdx, camerasSeeing, currentLedCount);
+     IrTrackerHooks::g_controllerLedCount[controllerIdx] = currentLedCount;
+     IrTrackerHooks::g_opticalFrameIndex[controllerIdx]++;
+   }
+diff --git a/projects/psvr2_openvr_driver_ex/driver_hooks/libpad_hooks.cpp b/projects/psvr2_openvr_driver_ex/driver_hooks/libpad_hooks.cpp
+index 931c2b9..31de8e0 100644
+--- a/projects/psvr2_openvr_driver_ex/driver_hooks/libpad_hooks.cpp
++++ b/projects/psvr2_openvr_driver_ex/driver_hooks/libpad_hooks.cpp
+@@ -1,6 +1,8 @@
+ #include "libpad_hooks.h"
+ #include "ir_tracker_hooks.h"
+ 
++#include "controller_tuning.h"
++
+ #include "hmd_driver_loader.h"
+ #include "math_helpers.h"
+ #include "sense_controller.h"
+@@ -10,6 +12,7 @@
+ #include "utils/hook_lib.h"
+ 
+ #include <cstdint>
++#include <unordered_map>
+ #include <hidsdi.h>
+ #include <hidpi.h>
+ 
+@@ -565,6 +568,29 @@ int32_t libpad_SendOutputReportHook(int32_t device, const uint8_t *buffer, uint1
+       return libpad_SendOutputReport(device, buffer, size);
+     }
+     controller.SetTrackingControllerSettings(reinterpret_cast<const SenseControllerPCModePacket_t *>(buffer));
++    // Diagnose Vibrationsstaerke: was Sony an den Controller schickt, nur bei Aenderung und begrenzt
++    {
++      const auto &p = *reinterpret_cast<const SenseControllerPCModePacket_t *>(buffer);
++      const auto &s = p.settings;
++      uint8_t head[3];
++      memcpy(head, &s, sizeof(head)); // Schalterbits (2 Byte) und rumbleIntensity
++      const uint32_t key = p.mode | (head[0] << 8) | (head[1] << 16) | (static_cast<uint32_t>(head[2]) << 24);
++      static std::unordered_map<int32_t, std::pair<uint32_t, uint8_t>> last;
++      static std::mutex logMutex;
++      static int lines = 0;
++      std::scoped_lock lock(logMutex);
++      const std::pair<uint32_t, uint8_t> now{key, static_cast<uint8_t>(s.hapticsIntensityReduction)};
++      if (lines < 300 && last[device] != now) {
++        last[device] = now;
++        lines++;
++        Util::DriverLog("[HaptikDiag] pad={} mode={:#x} bits={:#x},{:#x} rumbleIntensity={} hapticsReduction={}", device, p.mode, head[0], head[1],
++                        s.rumbleIntensity, static_cast<int>(s.hapticsIntensityReduction));
++      }
++    }
++    // Erweiterte Haptik aus: Sonys Paket unveraendert senden (Sonys Original-Vibration), live umschaltbar
++    if (!ControllerTuning::Settings().enhancedHaptics) {
++      return libpad_SendOutputReport(device, buffer, size);
++    }
+   } catch (const std::runtime_error &) {
+     // No controller with the given pad handle.
+     return 0x8001002b;
+@@ -762,6 +788,8 @@ void libpad_deviceThreadHook(PadContext *padContext) {
+               }
+             } else {
+               CancelIo(hidHandle);
++              // Abbruch abwarten, sonst schreibt Windows noch in Puffer und OVERLAPPED, die wir gleich wiederverwenden
++              GetOverlappedResult(hidHandle, &readOverlapped, &bytesRead, TRUE);
+               continue;
+             }
+           } else {
+@@ -887,11 +915,9 @@ void LibpadHooks::InstallHooks() {
+                          reinterpret_cast<void **>(&logDeviceTrackingState));
+   }
+ 
+-  if (DriverSettings::GetBool(STEAMVR_SETTINGS_USE_ENHANCED_HAPTICS, SETTING_USE_TOOLKIT_SYNC_DEFAULT_VALUE)) {
+-    // libpad function for int32_t libpad_SendOutputReport(int32_t handle, uchar * buffer, uint16_t size) @ 0x1CBA20
+-    HookLib::InstallHook(reinterpret_cast<void *>(pHmdDriverLoader->GetBaseAddress() + 0x1CBA20), reinterpret_cast<void *>(libpad_SendOutputReportHook),
+-                         reinterpret_cast<void **>(&libpad_SendOutputReport));
+-  }
++  // libpad function for int32_t libpad_SendOutputReport(int32_t handle, uchar * buffer, uint16_t size) @ 0x1CBA20
++  HookLib::InstallHook(reinterpret_cast<void *>(pHmdDriverLoader->GetBaseAddress() + 0x1CBA20), reinterpret_cast<void *>(libpad_SendOutputReportHook),
++                       reinterpret_cast<void **>(&libpad_SendOutputReport));
+ }
+ 
+ } // namespace psvr2_toolkit
+\ No newline at end of file
+diff --git a/projects/psvr2_openvr_driver_ex/driver_host_proxy.cpp b/projects/psvr2_openvr_driver_ex/driver_host_proxy.cpp
+index f545e7e..ac0a8e1 100644
+--- a/projects/psvr2_openvr_driver_ex/driver_host_proxy.cpp
++++ b/projects/psvr2_openvr_driver_ex/driver_host_proxy.cpp
+@@ -1,11 +1,15 @@
+ #include "driver_host_proxy.h"
+ 
++#include "controller_tuning.h"
++
+ #include "hmd_math.h"
+ #include "hmd_types.h"
+ #include "util.h"
+ #include "utils/driver_settings.h"
+ 
++#include <algorithm>
+ #include <cstdint>
++#include <cstring>
+ 
+ namespace psvr2_toolkit {
+ 
+@@ -42,7 +46,9 @@ void DriverHostProxy::TrackedDevicePoseUpdated(uint32_t unWhichDevice, const vr:
+     return m_pDriverHost->TrackedDevicePoseUpdated(unWhichDevice, newPose, unPoseStructSize);
+   }
+ 
+-  return m_pDriverHost->TrackedDevicePoseUpdated(unWhichDevice, GetPose(deviceType, newPose), unPoseStructSize);
++  // Eigenbau PSVR2-Tools: Zitterfilter und Neigung (neutral = unveraendert)
++  vr::DriverPose_t pose = ControllerTuning::FilterPose(deviceType == DeviceType::SenseControllerRight ? 1 : 0, GetPose(deviceType, newPose));
++  return m_pDriverHost->TrackedDevicePoseUpdated(unWhichDevice, pose, unPoseStructSize);
+ }
+ 
+ void DriverHostProxy::VsyncEvent(double vsyncTimeOffsetSeconds) { m_pDriverHost->VsyncEvent(vsyncTimeOffsetSeconds); }
+@@ -54,7 +60,7 @@ void DriverHostProxy::VendorSpecificEvent(uint32_t unWhichDevice, vr::EVREventTy
+ bool DriverHostProxy::IsExiting() { return m_pDriverHost->IsExiting(); }
+ 
+ bool DriverHostProxy::PollNextEvent(vr::VREvent_t *pEvent, uint32_t uncbVREvent) {
+-  if (m_pDriverHost->PollNextEvent(pEvent, uncbVREvent)) {
++  if (m_pDriverHost->PollNextEvent(pEvent, uncbVREvent) || NextHapticTest(pEvent, uncbVREvent)) {
+     for (auto &m_pfnEventHandler : m_pfnEventHandlers) {
+       m_pfnEventHandler(pEvent);
+     }
+@@ -63,6 +69,38 @@ bool DriverHostProxy::PollNextEvent(vr::VREvent_t *pEvent, uint32_t uncbVREvent)
+   return false;
+ }
+ 
++bool DriverHostProxy::NextHapticTest(vr::VREvent_t *pEvent, uint32_t uncbVREvent) {
++  const int test = ControllerTuning::Settings().hapticTest;
++  if (test != m_hapticTest) {
++    m_hapticPending = m_hapticTest < 0 ? 0 : 3; // beim Start nur merken, nicht vibrieren
++    m_hapticTest = test;
++  }
++
++  while (m_hapticPending != 0) {
++    const bool left = (m_hapticPending & 1) != 0;
++    m_hapticPending &= left ? ~1 : ~2;
++
++    const auto container = left ? leftControllerContainer : rightControllerContainer;
++    const auto component = ControllerTuning::HapticComponent(container);
++    if (component == vr::k_ulInvalidInputComponentHandle) {
++      continue;
++    }
++
++    vr::VREvent_t event = {};
++    event.eventType = vr::VREvent_Input_HapticVibration;
++    event.trackedDeviceIndex = left ? leftControllerIndex : rightControllerIndex;
++    event.data.hapticVibration.containerHandle = container;
++    event.data.hapticVibration.componentHandle = component;
++    event.data.hapticVibration.fDurationSeconds = 0.6f;
++    event.data.hapticVibration.fFrequency = 160.0f;
++    event.data.hapticVibration.fAmplitude = 1.0f;
++    memcpy(pEvent, &event, std::min<size_t>(uncbVREvent, sizeof(event)));
++    return true;
++  }
++
++  return false;
++}
++
+ void DriverHostProxy::GetRawTrackedDevicePoses(float fPredictedSecondsFromNow, vr::TrackedDevicePose_t *pTrackedDevicePoseArray,
+                                                uint32_t unTrackedDevicePoseArrayCount) {
+   m_pDriverHost->GetRawTrackedDevicePoses(fPredictedSecondsFromNow, pTrackedDevicePoseArray, unTrackedDevicePoseArrayCount);
+diff --git a/projects/psvr2_openvr_driver_ex/driver_host_proxy.h b/projects/psvr2_openvr_driver_ex/driver_host_proxy.h
+index c3ce10b..5f3a075 100644
+--- a/projects/psvr2_openvr_driver_ex/driver_host_proxy.h
++++ b/projects/psvr2_openvr_driver_ex/driver_host_proxy.h
+@@ -80,6 +80,11 @@ private:
+   vr::IVRServerDriverHost *m_pDriverHost;
+   std::list<void (*)(vr::VREvent_t *)> m_pfnEventHandlers;
+ 
++  // Testimpuls der App: als Ereignis einspeisen, damit er denselben Weg nimmt wie eine Vibration aus dem Spiel
++  bool NextHapticTest(vr::VREvent_t *pEvent, uint32_t uncbVREvent);
++  int m_hapticTest = -1; // zuletzt gesehener Wert von toolsHapticTest
++  int m_hapticPending = 0; // Bit 0 = links, Bit 1 = rechts
++
+   // Used internally for controller pose correction.
+   vr::DriverPose_t GetPose(DeviceType type, const vr::DriverPose_t &originalPose);
+ 
+diff --git a/projects/psvr2_openvr_driver_ex/jump_filter.h b/projects/psvr2_openvr_driver_ex/jump_filter.h
+new file mode 100644
+index 0000000..95c4311
+--- /dev/null
++++ b/projects/psvr2_openvr_driver_ex/jump_filter.h
+@@ -0,0 +1,50 @@
++#pragma once
++
++#include <cmath>
++
++namespace psvr2_toolkit {
++
++// Sprungfilter: faengt Positionsspruenge ab, die nicht zur gemessenen Geschwindigkeit passen.
++// Ausgabe = Messwert + Versatz. Echte Bewegungen passen zur Vorhersage und laufen unveraendert durch
++// (keine Verzoegerung). Ein Sprung wird als Versatz ausgeglichen, holdSeconds gehalten und dann weich abgebaut.
++struct JumpFilter {
++  static constexpr double kMinJump = 0.04;  // m: Abweichung von der Vorhersage, ab der es ein Sprung ist
++  static constexpr double kMaxOffset = 0.6; // m: groesser = Neuausrichtung, sofort uebernehmen
++  static constexpr double kMaxGap = 0.03;   // s: nach laengeren Luecken ist die Vorhersage wertlos
++  static constexpr double kBlendTau = 0.05; // s: weicher Abbau nach der Haltezeit
++
++  bool init = false;
++  double pos[3]{}, vel[3]{}, offset[3]{}, held = 0;
++
++  void Reset() { *this = JumpFilter{}; }
++
++  // position/velocity werden bei Bedarf veraendert
++  void Apply(double *position, double *velocity, double dt, double holdSeconds) {
++    double r[3], jump = 0;
++    const bool usable = init && dt > 0 && dt <= kMaxGap;
++    for (int i = 0; i < 3; i++) {
++      r[i] = usable ? position[i] - (pos[i] + vel[i] * dt) : 0;
++      jump += r[i] * r[i];
++      pos[i] = position[i];
++    }
++    const bool jumped = std::sqrt(jump) > kMinJump;
++    if (jumped) {
++      for (int i = 0; i < 3; i++) offset[i] -= r[i];
++      held = 0;
++    } else {
++      held += dt;
++      for (int i = 0; i < 3; i++) vel[i] = velocity[i];
++    }
++    init = true;
++
++    const double len = std::sqrt(offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2]);
++    const double keep = len > kMaxOffset ? 0.0 : held > holdSeconds ? std::exp(-dt / kBlendTau) : 1.0;
++    for (int i = 0; i < 3; i++) {
++      offset[i] *= keep;
++      position[i] += offset[i];
++      if (jumped) velocity[i] = vel[i]; // Geschwindigkeit des Sprungbilds nicht an SteamVR weitergeben
++    }
++  }
++};
++
++} // namespace psvr2_toolkit
+diff --git a/projects/psvr2_openvr_driver_ex/sense_controller.cpp b/projects/psvr2_openvr_driver_ex/sense_controller.cpp
+index 63495fb..7d81dba 100644
+--- a/projects/psvr2_openvr_driver_ex/sense_controller.cpp
++++ b/projects/psvr2_openvr_driver_ex/sense_controller.cpp
+@@ -1,4 +1,5 @@
+ #include "custom_share_manager.h"
++#include "controller_tuning.h"
+ #include "driver_host_proxy.h"
+ #include "hmd_driver_loader.h"
+ #include "math_helpers.h"
+@@ -88,7 +89,8 @@ void SenseController::SendToDevice() {
+   {
+     std::scoped_lock<std::mutex> lock(this->controllerMutex);
+ 
+-    if (this->handle == NULL) {
++    // Erweiterte Haptik aus: Sony sendet selbst (siehe libpad_SendOutputReportHook)
++    if (this->handle == NULL || !ControllerTuning::Settings().enhancedHaptics) {
+       return;
+     }
+ 
+@@ -134,16 +136,8 @@ void SenseController::SendToDevice() {
+       // Copy the PCM data to the buffer.
+       std::memcpy(buffer.hapticPCM, pcmData.data(), pcmData.size());
+ 
+-      // Calculate the haptic overdrive based on frequency. We want overdrive to range from 25.0 to 1.0.
+-      // Basically, this makes a square wave from the cosine wave. Lower frequencies will have a higher overdrive.
+-      // We also overdrive for frequencies above 300 Hz.
+-
+-      double overdrive = 25.0;
+-
+-      // Make sure we don't divide by zero
+-      if (this->hapticFreq != 0.0) {
+-        overdrive = Clamp(1000.0 / this->hapticFreq, 10.0 + 1.0, 35.0) - 10.0 + (this->hapticFreq - 300.0);
+-      }
++      // Rechtecksignal = staerkste Vibration bei jeder Tonhoehe (die alte Formel war um 300 Hz stumm)
++      const double overdrive = 25.0;
+ 
+       // In addition to copying the PCM data, we also want to add the generated haptic data to the buffer.
+       for (int i = 0; i < sizeof(buffer.hapticPCM); i++) {
+@@ -321,12 +315,20 @@ static void PollNextEvent(vr::VREvent_t *pEvent) {
+     uint8_t senseHapticAmp = 0;
+     uint32_t senseHapticSamplesLeft = 0;
+ 
++    const float pitch = ControllerTuning::Settings().hapticPitch / 100.0f;
++
+     if (hapticEvent.fAmplitude != 0.0f) {
+       senseHapticAmp = static_cast<uint8_t>(sqrtf(hapticEvent.fAmplitude) * k_unSenseMaxHapticAmplitude);
++      // Ohne Frequenzangabe entstuende Gleichspannung statt Vibration
++      if (senseHapticFreq <= 0.0f && hapticEvent.fDurationSeconds != 0.0f) {
++        senseHapticFreq = 160.0f;
++      }
+       if (hapticEvent.fDurationSeconds == 0.0f) {
+-        senseHapticFreq = std::max(80.0f, senseHapticFreq);
++        // Tonhoehe vor der Laenge anwenden, damit der Impuls eine ganze Schwingung bleibt
++        senseHapticFreq = std::max(80.0f, senseHapticFreq) * pitch;
+         senseHapticSamplesLeft = static_cast<uint32_t>(k_senseSampleRate / senseHapticFreq);
+       } else {
++        senseHapticFreq *= pitch;
+         senseHapticSamplesLeft = static_cast<uint32_t>(hapticEvent.fDurationSeconds * k_senseSampleRate);
+       }
+     }
+diff --git a/projects/psvr2_openvr_driver_ex/sense_controller.h b/projects/psvr2_openvr_driver_ex/sense_controller.h
+index e01a65c..24477dc 100644
+--- a/projects/psvr2_openvr_driver_ex/sense_controller.h
++++ b/projects/psvr2_openvr_driver_ex/sense_controller.h
+@@ -4,9 +4,15 @@
+ #include "driver_hooks/libpad_hooks.h"
+ #include "write_file_async.h"
+ 
++#include <algorithm>
+ #include <array>
++#include <cmath>
+ #include <atomic>
++#include <cstdio>
+ #include <mutex>
++#include <string>
++
++#include <windows.h>
+ 
+ constexpr uint32_t k_unSenseSubsamples = 10000;
+ constexpr uint32_t k_unSenseMaxSamplePosition = k_senseSampleRate * k_unSenseSubsamples;
+@@ -197,22 +203,83 @@ public:
+     if (!this->hasTimestampOffset || std::abs(this->timeStampOffset - this->averageSample) > 10000.0) {
+       this->timeStampOffset = sample;
+       this->averageSample = sample;
++      this->driftRate = 0.0;
++      this->startTimestamp = now;
++      this->regWeight = 1.0;
++      this->regMeanT = 0.0;
++      this->regMeanY = sample;
++      this->regVarT = 0.0;
++      this->regCovTY = 0.0;
+       this->hasTimestampOffset = true;
+ 
+       Util::DriverLog("[{}] Reset timestamp offset", this->isLeft ? "L" : "R");
+     } else {
+       double dt = std::min(static_cast<double>(now - this->lastSampleTimestamp) / 1.0E6, 0.1);
+ 
+-      // Counter any potential drift to ensure accuracy.
+-      this->timeStampOffset = std::lerp(this->timeStampOffset, this->averageSample, 0.025 * dt);
++      if (dt > 0.0) {
++        double tRel = static_cast<double>(now - this->startTimestamp) / 1.0E6;
++        double decay = std::exp(-dt / 600.0);
++        this->regWeight = this->regWeight * decay + 1.0;
++        double alpha = 1.0 / this->regWeight;
++
++        double dtMean = tRel - this->regMeanT;
++        double dyMean = sample - this->regMeanY;
++        this->regMeanT += alpha * dtMean;
++        this->regMeanY += alpha * dyMean;
++        this->regVarT = this->regVarT * decay + (1.0 - alpha) * dtMean * dtMean;
++        this->regCovTY = this->regCovTY * decay + (1.0 - alpha) * dtMean * dyMean;
++
++        // Wait until we have enough spread before applying slope
++        if (this->regVarT > 100.0) {
++          // From -200ppm to 200ppm. Hopefully there is nothing outside of those bounds...
++          this->driftRate = std::clamp(this->regCovTY / this->regVarT, -200.0, 200.0);
++        }
++
++        // Pull the offset to follow the current drift rate to make sure
++        // it doesn't "float" for some machines with high clock skew (like 40ppm or more)
++        this->timeStampOffset += this->driftRate * dt;
++        double pull = this->calibrating ? 0.15 : 0.003;
++        this->timeStampOffset = std::lerp(this->timeStampOffset, this->averageSample, pull * dt);
++      }
+ 
+       if (this->timeStampOffset < sample) {
+-        double a = (this->calibrating || this->offsetLatency == -1) ? 1.0 : 0.05;
++        double a = (this->calibrating || this->offsetLatency == -1) ? 1.0 : 0.01;
+         this->timeStampOffset = std::lerp(this->timeStampOffset, sample, a);
+       }
+     }
+ 
+     this->lastSampleTimestamp = now;
++
++    // [PSVR2-Tools Eigenbau] Diagnose: Zeitwerte mitschreiben, nur wenn die Marker-Datei existiert (aendert kein Verhalten).
++    TsDiagWrite(now, sample);
++  }
++
++  // [PSVR2-Tools Eigenbau] Diagnose-Protokoll der Zeitsynchronisation (%LOCALAPPDATA%\PSVR2-Tools\ts\*.csv)
++  void TsDiagWrite(uint64_t now, double sample) {
++    if (this->tsDiagState == 0) {
++      this->tsDiagState = 2;
++      char base[MAX_PATH] = {};
++      if (GetEnvironmentVariableA("LOCALAPPDATA", base, MAX_PATH) > 0) {
++        std::string dir = std::string(base) + "\\PSVR2-Tools";
++        if (GetFileAttributesA((dir + "\\ts_log_enable").c_str()) != INVALID_FILE_ATTRIBUTES) {
++          CreateDirectoryA((dir + "\\ts").c_str(), nullptr);
++          SYSTEMTIME st;
++          GetLocalTime(&st);
++          char name[64];
++          sprintf_s(name, "\\ts\\%04d%02d%02d_%02d%02d%02d_%c.csv", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, this->isLeft ? 'L' : 'R');
++          if (fopen_s(&this->tsDiagFile, (dir + name).c_str(), "w") == 0 && this->tsDiagFile) {
++            setvbuf(this->tsDiagFile, nullptr, _IOFBF, 1 << 16);
++            fprintf(this->tsDiagFile, "now_us;sample;offset;average;latency;calibrating\n");
++            this->tsDiagState = 1;
++          }
++        }
++      }
++    }
++    if (this->tsDiagState == 1) {
++      fprintf(this->tsDiagFile, "%llu;%.1f;%.1f;%.1f;%d;%d\n", static_cast<unsigned long long>(now), sample, this->timeStampOffset, this->averageSample,
++              this->offsetLatency, this->calibrating ? 1 : 0);
++      if (++this->tsDiagCount % 2000 == 0) fflush(this->tsDiagFile);
++    }
+   }
+ 
+   void ClearTimestampOffset() {
+@@ -259,8 +326,20 @@ private:
+ 
+   double timeStampOffset = 0.0;
+   double averageSample = 0.0;
++  double driftRate = 0.0;
+   bool hasTimestampOffset = false;
+   uint64_t lastSampleTimestamp = 0;
++  // [PSVR2-Tools Eigenbau] Diagnose
++  int tsDiagState = 0; // 0 = ungeprueft, 1 = aktiv, 2 = aus
++  FILE *tsDiagFile = nullptr;
++  uint64_t tsDiagCount = 0;
++  uint64_t startTimestamp = 0;
++
++  double regWeight = 0.0;
++  double regMeanT = 0.0;
++  double regMeanY = 0.0;
++  double regVarT = 0.0;
++  double regCovTY = 0.0;
+ 
+   bool isTracking = false;
+   uint64_t lastTrackedTimestamp = 0;

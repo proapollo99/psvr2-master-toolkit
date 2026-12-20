@@ -34,6 +34,7 @@ public sealed class ControllerPage : PageBase
         how.Children.Add(Ui.Status(Level.Info, "Fällt Bluetooth aus, reagiert nichts. Fällt das Tracking aus, stimmt die Position nicht – du triffst daneben oder die Hand „schwimmt“."));
         Add(Ui.Card("Zwei Verbindungen pro Controller", how));
         Add(CameraCard());
+        Add(SwapCard(busy));
 
         // ---- Test
         var ctl = new StackPanel();
@@ -100,6 +101,7 @@ public sealed class ControllerPage : PageBase
 
     async Task StartCamera()
     {
+        if (_cts != null || _camCts != null) return;
         if (!SteamVr.Running) { MessageBox.Show("SteamVR läuft nicht. Bitte erst SteamVR starten, Brille aufsetzen und einen Controller einschalten.", "PSVR2 Master Toolkit", MessageBoxButton.OK, MessageBoxImage.Information); return; }
         _camResult = null; _camCts = new CancellationTokenSource();
         _camStep.Text = "Vorbereiten …"; _camHint.Text = ""; _camInstr.Text = ""; _camLive.Children.Clear(); _camMap.Show(null);
@@ -157,8 +159,67 @@ public sealed class ControllerPage : PageBase
         sp.Children.Add(Ui.Status(Level.Info, "„Unruhe“ = wie stark die Position zittert, während du den Controller ruhig hältst. Die Mitte dient als Vergleich (dort sehen mehrere Kameras zu)."));
         return sp;
     }
+    // ---------------------------------------------------------------- Tausch-Test (welcher Controller ist es?)
+    const int SwapSecs = 60;
+    (Level level, string text, string counts)? _swapResult;
+
+    UIElement SwapCard(bool busy)
+    {
+        var sp = new StackPanel();
+        sp.Children.Add(Ui.Status(Level.Info, "Ablauf: 1 Minute normal halten, dann sagt die Stimme „tauschen“, danach 1 Minute mit vertauschten Controllern. Beide Male gleich bewegen."));
+        sp.Children.Add(busy
+            ? Ui.Buttons(Ui.Btn("Abbrechen", (_, _) => _cts?.Cancel()))
+            : Ui.Buttons(Ui.Btn("Tausch-Test starten", async (_, _) => await StartSwap(), true, "Liest nur Daten aus SteamVR und dem Treiberprotokoll – ändert nichts")));
+        if (_swapResult is { } r) { sp.Children.Add(Ui.Status(r.level, r.text)); sp.Children.Add(Ui.Status(Level.Info, r.counts)); }
+        return Ui.Card("Tausch-Test (2 × 1 Minute)", sp, "Zeigt, ob Sprünge mit dem Controller wandern oder an einer Seite bleiben.");
+    }
+
+    async Task StartSwap()
+    {
+        if (_cts != null || _camCts != null) return;
+        if (!SteamVr.Running) { MessageBox.Show("SteamVR läuft nicht. Bitte erst SteamVR starten, Brille aufsetzen und beide Controller einschalten.", "PSVR2 Master Toolkit", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+        _swapResult = null; _result = null; _events.Children.Clear(); _eventCount = 0; _live.Children.Clear();
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token;
+        using var hud = new HeadsetOverlay();
+        void Tell(string title, string text) { hud.Show(title, text); Speech.Say(title + ". " + text, true); _status.Text = title + " – " + text; }
+        Refresh();
+        try
+        {
+            async Task<ControllerResult> Phase(string title, string text)
+            {
+                Tell(title, text);
+                await Task.Delay(10000, ct);        // Zeit zum Greifen, wird nicht gemessen
+                Speech.Say("Messung läuft", true); hud.Hide();
+                var chk = new ControllerCheck();
+                chk.Live += (list, s, total) => Dispatcher.BeginInvoke(() => ShowLive(list, s, total));
+                chk.EventFound += e => Dispatcher.BeginInvoke(() => AddEvent(e));
+                var res = await chk.Run(SwapSecs, ct);
+                ct.ThrowIfCancellationRequested();
+                if (res.Controllers.Count(c => c.EverConnected) < 2) throw new InvalidOperationException("Für den Tausch-Test müssen beide Controller eingeschaltet sein.");
+                if (res.PausedSeconds > SwapSecs / 2) throw new InvalidOperationException("Die Brille war zu lange abgesetzt – Test bitte wiederholen.");
+                return res;
+            }
+            var a = await Phase("Durchgang 1 von 2", "Halte die Controller normal, links in der linken Hand. Bewege sie wie beim Spielen.");
+            var b = await Phase("Jetzt tauschen", "Nimm den linken Controller in die rechte Hand und den rechten in die linke. Dann genauso bewegen.");
+            Tell("Fertig", "Du kannst die Controller zurücktauschen.");
+            await Task.Run(() => Speech.Wait());
+            int l1 = SwapTest.Jumps(a.Events, "Links"), r1 = SwapTest.Jumps(a.Events, "Rechts");
+            int l2 = SwapTest.Jumps(b.Events, "Links"), r2 = SwapTest.Jumps(b.Events, "Rechts");
+            var v = SwapTest.Verdict(l1, r1, l2, r2);
+            var counts = $"Sprünge ohne vorherigen Verlust – linker Controller: {l1} normal, {l2} vertauscht · rechter Controller: {r1} normal, {r2} vertauscht.";
+            _swapResult = (v.level, v.text, counts);
+            AppLog.Add(v.level, "Tausch-Test: " + v.text + " " + counts);
+            _status.Text = "Fertig.";
+        }
+        catch (OperationCanceledException) { _status.Text = "Abgebrochen."; }
+        catch (Exception ex) { AppLog.Bad(ex.Message); _status.Text = ex.Message; MessageBox.Show(ex.Message, "PSVR2 Master Toolkit", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        finally { _cts.Dispose(); _cts = null; Refresh(); }
+    }
+
     async Task Start()
     {
+        if (_cts != null || _camCts != null) return;
         if (!SteamVr.Running) { MessageBox.Show("SteamVR läuft nicht. Bitte erst SteamVR starten und die Controller einschalten.", "PSVR2 Master Toolkit", MessageBoxButton.OK, MessageBoxImage.Information); return; }
         _result = null; _events.Children.Clear(); _eventCount = 0; _live.Children.Clear();
         _cts = new CancellationTokenSource();

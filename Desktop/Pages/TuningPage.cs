@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using FramePacer.App.Controls;
 using FramePacer.Core;
 
@@ -65,6 +66,8 @@ public sealed class TuningPage : PageBase
         var mv = new StackPanel();
         mv.Children.Add(Ui.Row("Zitterfilter", Ui.Tune(0, 100, I("toolsPoseSmoothing", 0), 1, v => v < 0.5 ? "aus" : $"{v:F0} %", v => Set("toolsPoseSmoothing", (int)v, 0, "zitterfilter"), 0),
             "Gleicht kleines Handzittern aus (20 % ≈ ein Fünftel, 75 % ≈ zwei Drittel weniger Zittern). Verfälscht nichts: Tasten, Sticks und Trigger werden nicht angefasst, die Hand weicht höchstens 0,6–3 mm bzw. 0,15–0,8° ab und nur, solange sie fast still ist. Bei echter Bewegung folgt sie sofort, beim Stillhalten läuft sie exakt auf die echte Position zurück."));
+        mv.Children.Add(Ui.Row("Sprungfilter", Ui.Tune(0, 200, I("toolsJumpHold", 0), 10, v => v < 5 ? "aus" : $"{v:F0} ms", v => Set("toolsJumpHold", (int)v, 0, "sprungfilter"), 0),
+            "Fängt plötzliche Sprünge ab, die nicht zu den Bewegungssensoren passen. Echte Schläge und Schwünge werden nicht verzögert. Der Wert ist die Zeit, in der ein Sprung zurückspringen darf, bevor die neue Position weich übernommen wird (empfohlen: 100 ms)."));
         mv.Children.Add(Ui.Row("Handwinkel", Ui.Tune(-45, 45, I("toolsPosePitchDeg", 0), 1, v => $"{v:+0;−0;0}°", v => Set("toolsPosePitchDeg", (int)v, 0, "handwinkel"), 0),
             "Neigt Hand, Waffe und Laserpointer gegenüber dem Controller. Plus = zeigt weiter nach oben. Hilft, wenn der Zeiger beim natürlichen Halten zu tief oder zu hoch zielt."));
         Add(Ui.Card("Bewegung & Laserpointer", mv));
@@ -104,8 +107,12 @@ public sealed class TuningPage : PageBase
             Refresh();
         })), "Gleiche Einstellung wie im Menü „PS VR2-Einstellungen“ – Sonys Treiber kennt nur diese vier Stufen, stufenlos geht hier nicht. Wirkt nach einem Neustart von SteamVR."));
         bool enh = Bo("useEnhancedHaptics", true);
-        vb.Children.Add(Ui.Row("Erweiterte Haptik (Toolkit)", Ui.Switch(enh ? "an" : "aus", enh, v => SetBool("useEnhancedHaptics", v, true, "erweiterte-haptik")),
-            "Feinere, echte Vibrationsmuster des Toolkits statt Sonys einfacher Vibration. Wirkt nach einem SteamVR-Neustart."));
+        vb.Children.Add(Ui.Row("Erweiterte Haptik (Toolkit)", Ui.Switch(enh ? "an" : "aus", enh, v => { SetBool("useEnhancedHaptics", v, true, "erweiterte-haptik"); TestSoon(); }),
+            "Aus = Sonys Original-Vibration (dumpfer und kräftiger). An = Vibration des Toolkits mit einstellbarer Tonhöhe. Wirkt sofort (mit dem aktuellen Eigenbau-Treiber)."));
+        if (enh) vb.Children.Add(Ui.Row("Tonhöhe des Brummens", Ui.Tune(25, 150, I("toolsHapticPitch", 100), 5, v => $"{v:F0} %", v => { _pitch = (int)v; TestSoon(); }, 100, needApply: false),
+            "Niedriger = tiefer und dumpfer, höher = heller. 100 % = wie vom Spiel vorgegeben. Die Controller vibrieren beim Verstellen kurz mit."));
+        vb.Children.Add(Ui.Row("Vibration testen", Ui.Btn("Testen", (_, _) => TestSoon()),
+            "Beide Controller vibrieren kurz mit der aktuellen Einstellung. SteamVR muss laufen, die Controller müssen an sein. Die Stufe „Controller-Vibration“ oben wirkt erst nach einem SteamVR-Neustart."));
         vb.Children.Add(Ui.Buttons(Ui.Btn("SteamVR jetzt neu starten", async (b, _) => await Ui.Guard(async () =>
         {
             if (!Ui.Confirm("SteamVR jetzt neu starten? Ein laufendes Spiel wird beendet.")) return;
@@ -168,7 +175,7 @@ public sealed class TuningPage : PageBase
             {
                 var x = VrConfig.Section(c, Sec);
                 if (x == null) return;
-                foreach (var k in new[] { "toolsPoseSmoothing", "toolsPosePitchDeg", "toolsStickDeadzone", "toolsStickCurve", "toolsTriggerStart", "toolsTriggerEnd", "toolsFingerGain", "toolsFingerTracking", "useEnhancedHaptics" })
+                foreach (var k in new[] { "toolsPoseSmoothing", "toolsJumpHold", "toolsPosePitchDeg", "toolsStickDeadzone", "toolsStickCurve", "toolsTriggerStart", "toolsTriggerEnd", "toolsFingerGain", "toolsFingerTracking", "toolsHapticPitch", "useEnhancedHaptics" })
                     x.Remove(k);
             }));
             AppLog.Ok("Feinabstimmung auf Standard zurückgesetzt.");
@@ -182,6 +189,35 @@ public sealed class TuningPage : PageBase
         var list = opts.ToList();
         if (!list.Any(o => (int)o.Item2 == current)) list.Add(($"eigener Wert ({current})", current));
         return Ui.Segments(group, list, current, changed);
+    }
+
+    // Testimpuls und Tonhoehe gebuendelt senden: hoechstens alle 0,4 s, immer mit dem neuesten Reglerwert
+    DispatcherTimer _testTimer;
+    int? _pitch;
+
+    void TestSoon()
+    {
+        if (_testTimer == null)
+        {
+            _testTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            _testTimer.Tick += async (_, _) =>
+            {
+                _testTimer.Stop();
+                int? pitch = _pitch; _pitch = null;
+                await Ui.Guard(() => Task.Run(() =>
+                {
+                    if (!SteamVr.Running)
+                    {
+                        if (pitch is int p) VrConfig.Update($"brumm-tonhoehe-{p}", c => VrConfig.Section(c, Sec, true)["toolsHapticPitch"] = p);
+                        else AppLog.Warn("Vibration testen: Dafür muss SteamVR laufen.");
+                        return;
+                    }
+                    if (pitch is int live) VrConfig.SetLive(Sec, "toolsHapticPitch", live);
+                    VrConfig.SetLive(Sec, "toolsHapticTest", (int)(Environment.TickCount64 & 0x3FFFFFFF));
+                }));
+            };
+        }
+        if (!_testTimer.IsEnabled) _testTimer.Start();
     }
 
     void Set(string key, int value, int def, string reason) => _ = Ui.Guard(async () =>
