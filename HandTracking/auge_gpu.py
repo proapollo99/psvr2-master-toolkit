@@ -13,7 +13,7 @@ PALM, HAND = (os.path.join(HIER, "modelle", n + "_mediapipe_2023feb.onnx") for n
 SUCHE, PRAESENZ, GLEICH = 0.3, 0.7, 0.3          # Handsuche, Vertrauen in die Handpunkte; GLEICH = Ueberdeckung, ab der zwei Ausschnitte dieselbe Hand sind
 TEIL = [0, 1, 2, 3, 5, 6, 9, 10, 13, 14, 17, 18]  # Punkte, aus denen MediaPipe den naechsten Ausschnitt bildet
 
-CPU_FAEDEN = 1                                 # je Modelllauf auf dem Prozessor; beide Augen laufen gleichzeitig
+CPU_FAEDEN = 4                                 # je Modelllauf; beide Augen gleichzeitig = 8 Kerne. 2026-12-21: Landmarken 3,1 -> 1,3 ms, Suche 7,5 -> 4,1 ms (1 -> 4 Faeden, ohne Warteschleife)
 _GPU = threading.Lock()                        # DirectML vertraegt keine gleichzeitigen Laeufe aus zwei Threads (Test 2026-12-19: Abbruch)
 
 def _ort(anbieter):
@@ -56,7 +56,7 @@ class Kontrast:
 _SITZ = {}                                        # beide Augen teilen sich die Modelle (halber Grafikspeicher)
 def _sitzungen(anbieter):
     if anbieter not in _SITZ:
-        ort = _ort(anbieter); o = ort.SessionOptions(); o.intra_op_num_threads = 2 if anbieter.startswith("Dml") else CPU_FAEDEN
+        ort = _ort(anbieter); o = ort.SessionOptions(); o.intra_op_num_threads = 2 if anbieter.startswith("Dml") else CPU_FAEDEN; o.add_session_config_entry("session.intra_op.allow_spinning", "0")
         if anbieter.startswith("Dml"): o.enable_mem_pattern = False; o.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         _SITZ[anbieter] = tuple(ort.InferenceSession(p, o, providers=[anbieter]) for p in (PALM, HAND))
     return _SITZ[anbieter]
@@ -69,7 +69,7 @@ def schliesse():
 class AugeGPU:
     def __init__(self, E, h, anbieter="DmlExecutionProvider"):
         self.palm, self.hand = _sitzungen(anbieter); self.sperre = _GPU if anbieter.startswith("Dml") else contextlib.nullcontext()   # Prozessor: beide Augen gleichzeitig
-        self.clahe = Kontrast(); self.E, self.h = E, h; self.roi = []; self.anker = _anker()
+        self.clahe = Kontrast(); self.E, self.h = E, h; self.roi = []; self.hinweis = []; self.anker = _anker()
         for _ in range(3): self._suche(np.zeros((h, E), np.uint8)); self._punkte(np.zeros((h, E), np.uint8), np.array([E / 2, h / 2, 200.0, 0.0]))   # Aufwaermen: erste Laeufe uebersetzen Shader
 
     def _suche(self, g):
@@ -108,6 +108,8 @@ class AugeGPU:
 
     def run(self, img, ts):
         g = self.clahe.apply(np.ascontiguousarray(img)); R = list(self.roi)
+        # Hand verloren, aber der Tracker kennt sie (aus beiden Augen): erst dort nachsehen. Rohbilder Test 2026-12-21: Treffer 88 -> 94 %, 3,5 ms
+        if len(R) < 2: R += [q for q in (self._folge(np.asarray(P)) for P in self.hinweis) if all(_iou(q, r) < GLEICH for r in R)]
         if len(R) < 2: R += [q for q in self._suche(g) if all(_iou(q, r) < GLEICH for r in R)]
         erg, neu = [], []
         for r in R[:2] if len(self.roi) == 2 else R[:3]:

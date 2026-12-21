@@ -4,7 +4,7 @@ import copy
 import numpy as np
 from collections import deque
 import geom
-from retarget import Retargeter, LM, beugung, PALM_LM
+from retarget import Retargeter, LM, beugung, PALM_LM, q2m
 from fingerfit import FingerFit
 from handfit import HandFit, starr, GEWICHT
 
@@ -24,6 +24,8 @@ RAND_Y, RAND_X, BILD = 780.0, 12.0, 1016.0
 EIN_AUGE_FEHLER = 0.025   # rad: so gut muss das Handmodell zu den Punkten eines einzelnen Auges passen
 NUR_EIN_AUGE = 0.7    # s: laenger darf eine Hand nicht an einem Auge haengen, wenn das andere sie deutlich sehen muesste (dann ist sie erfunden)
 VERDECKT_WINKEL = 0.3  # rad (17 Grad; Test 2026-12-20 nachgerechnet: Kreuzen weg 7,2 -> 2,6 %): so nah muss die andere Hand von den Augen aus vor dieser liegen
+KIPP = (90.0, 1.5, 1.0)  # Grad, s, s (Headset-Test 2026-12-21: Hand kippte 29x um 180 Grad): Drehsprung > 90 Grad gegen die angezeigte Hand = gespiegelte
+                         # Messung -> alte Drehung und Finger behalten, Lage nachfuehren; erst wenn er 1 s anhaelt, gilt er
 LEER_AUSGABE = 0.5    # s: ... aber nur so lange, wenn beide Kameras gar keine weitere Hand mehr sehen (Headset-Test 2026-12-20: Hand blieb vor dem Gesicht stehen)
 HALTEN_AUSGABE = 1.5  # s: so lange bleibt die Hand sichtbar stehen (Hand Lab 2026-12-14: "ploppen auf, gehen weg" -> 0,7 auf 1,5 s)
 MERK = 3.0          # s: so lange darf eine Hand ueber nur ein Auge (Mono) wieder aufgenommen werden
@@ -283,7 +285,7 @@ class Tracker:
     def __init__(self, mc=0.5, beta=4.0):
         self.rts = [Retargeter("left"), Retargeter("right")]
         self.filt = [HandFilter(self.rts[0]), HandFilter(self.rts[1])]; self.klick = [False, False]
-        self.fit = [FingerFit(self.rts[0], False), FingerFit(self.rts[1], True)]; self.flaeche = [HandFit(self.rts[0]), HandFit(self.rts[1])]; self.zu = [0.0, 0.0]; self.beide = [-1e9, -1e9]; self.gesehen = [0.0, 0.0]
+        self.fit = [FingerFit(self.rts[0], False), FingerFit(self.rts[1], True)]; self.flaeche = [HandFit(self.rts[0]), HandFit(self.rts[1])]; self.zu = [0.0, 0.0]; self.kipp = [None, None]; self.beide = [-1e9, -1e9]; self.gesehen = [0.0, 0.0]
         self.glatt = [None, None]; self.gueltig = [0.0, 0.0]; self.palm = [None, None]; self.ausgabe = [None, None]
         self.Z = dict(stereo=0, mono=0, sprung=0, neu=0, rand=0, gehalten=0, mono_start=0)
         self.gegen = 0; self.gegen_nat = 0; self.gegen_t = -1e9; self.mono_lab = [[None, 0], [None, 0]]
@@ -317,6 +319,11 @@ class Tracker:
         if maske is not None and maske.any(): self.Z["rand"] += 1
         g, pose = r; o = self.rts[side].run(g, pose)
         if o is None: return False
+        a = self.ausgabe[side]
+        if a is not None and now - self.gueltig[side] < KIPP[1] and np.trace(q2m(o["quat"]).T @ q2m(a["quat"])) < 1 + 2 * np.cos(np.radians(KIPP[0])):
+            self.kipp[side] = self.kipp[side] or now
+            if now - self.kipp[side] < KIPP[2]: o = dict(a, pos=o["pos"]); self.Z["kipp"] = self.Z.get("kipp", 0) + 1
+        else: self.kipp[side] = None
         self.merke(side, P[0], now)
         self.pinch(side, o, px)
         self.glatt[side] = g; self.ausgabe[side] = o; self.gueltig[side] = now; return True
@@ -346,6 +353,15 @@ class Tracker:
         if kopf is None or self.glatt[s] is None or self.glatt[a] is None or self.gueltig[a] < now - 1e-6: return False
         p, q = self.glatt[s][[0, 9]].mean(0) - kopf, self.glatt[a][[0, 9]].mean(0) - kopf
         return float(np.linalg.norm(np.cross(p, q))) / (float(np.linalg.norm(p)) * float(np.linalg.norm(q)) + 1e-9) < VERDECKT_WINKEL
+    def vorhersage(self, e, R, t, now):
+        """Angezeigte Haende (bis 0,3 s alt) als Pixel im Auge e: dort sucht die Erkennung zuerst, wenn sie eine Hand verloren hat."""
+        v = []
+        for s, o in enumerate(self.ausgabe):
+            if o is None or now - self.gueltig[s] > 0.3: continue
+            P = geom.projiziere(e, (np.asarray(o["lm"]) @ q2m(o["quat"]).T + o["pos"] - t) @ R)
+            if np.isfinite(P).all() and (P > 0).all() and (P < 1016).all(): v.append(P)
+        return v
+
     def update(self, found, now, R=None, t=None):
         """found[e] = [(Label, Pixel(21,2)), ...] je Auge; R (3x3), t (3): Kopf->Treiberraum zum Aufnahmezeitpunkt.
         Alles Weitere (Filter, Spuren, Ausgabe) laeuft im Treiberraum. -> [links, rechts] (dict oder None)"""

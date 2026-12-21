@@ -199,9 +199,9 @@ def flags_von(e): return (1 if e["modus"] == "controller" else 0) | (steuerung.A
 
 class AugeSicher:
     """ONNX-Erkennung (Prozessor oder Grafikkarte) mit Rueckfall: faellt sie aus, uebernimmt MediaPipe."""
-    def __init__(self, E, h, anbieter): import auge_gpu; self.E, self.h = E, h; self.a = auge_gpu.AugeGPU(E, h, anbieter); self.onnx = True
+    def __init__(self, E, h, anbieter): import auge_gpu; self.E, self.h = E, h; self.a = auge_gpu.AugeGPU(E, h, anbieter); self.onnx = True; self.hinweis = []
     def run(self, img, ts):
-        try: return self.a.run(img, ts)
+        try: self.a.hinweis = self.hinweis; return self.a.run(img, ts)
         except Exception as ex:
             if not self.onnx: raise
             print(f"ONNX-Erkennung ausgefallen ({type(ex).__name__}: {ex}) -> MediaPipe", flush=True); self.onnx = False; self.a = Auge(self.E, self.h); return self.a.run(img, ts)
@@ -359,6 +359,7 @@ def main(argv=None):
                 kopf_merken(vs); kp = kopfpose(vs, hdr, tc)
                 Rk, tk = kp if kp is not None else (None, None)
                 out = tr.update(found if kp is not None else [[], []], tc, Rk, tk)   # ohne Kopfpose keine Messung (nur Halten)
+                for e in (0, 1): augen[e].hinweis = tr.vorhersage(e, Rk, tk, tc) if kp is not None else []
                 frisch = [out[s] is not None and tr.gueltig[s] >= tc - 1e-9 for s in (0, 1)]   # neue Messung (nicht nur gehalten)
                 # gehaltene Pose (Hand kurz verloren) laenger als 0,15 s: Tasten loslassen, Geste nicht weiterzaehlen
                 out = [o if o is None or frisch[s] or tc - tr.gueltig[s] < 0.15 else dict(o, pinch=0.0, grip=0.0) for s, o in enumerate(out)]
@@ -399,7 +400,8 @@ def main(argv=None):
                     if cp[s] is not None and kal[s].bereit:
                         hf = (ctrl_idx[s] + 1) | (1 << 8) | var | vr             # Treiber setzt Pose = Controller * Versatz (geringe Latenz)
                         teile.append(blob(out[s], hf, (kal[s].pm, kal[s].qm))); gekoppelt = True
-                    elif g_an:                                          # Controller in der Hand, Kamera sieht die Hand nicht: Griffhaltung
+                    elif g_an or (griff[s].an and not vr):              # Controller in der Hand: Griffhaltung, auch wenn die Kamera die Hand sieht
+                        # (Headset-Test 2026-12-21: "zittert stark mit Controllern" - Finger am Controller sind verdeckt, Kamerahand sprang 16x hin und her)
                         teile.append(blob(griff[s].o, (ctrl_idx[s] + 1) | (1 << 8) | (handposen.GREIFEN << 16) | vr, (griff[s].pm, griff[s].qm))); gekoppelt = True
                     else: teile.append(blob(out[s], var | vr))
                 fl = flags_von(einst) | (1 if gekoppelt else 0)

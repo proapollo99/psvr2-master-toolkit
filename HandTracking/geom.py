@@ -68,6 +68,11 @@ def rays(cam, px, flip_cx):
     d /= np.linalg.norm(d, axis=1, keepdims=True)
     return (T[cam][:, :3] @ d.T).T, T[cam][:, 3], res
 
+def projiziere(cam, P):
+    """Kopfraum (n,3) -> Fischaugen-Pixel (n,2) dieses Auges (Gegenstueck zu rays)."""
+    c = cal[str(cam)]; X = (np.asarray(P) - T[cam][:, 3]) @ T[cam][:, :3]
+    x, y = distort(np.array(c["p"]), X[:, 0] / -X[:, 2], X[:, 1] / X[:, 2]); return np.stack([x * c["fx"] + c["cx"], y * c["fy"] + c["cy"]], 1)
+
 def tri(o0, d0, o1, d1):
     """Naechste Punkte je Strahlenpaar (Einheitsrichtungen), alle Punkte auf einmal."""
     w = np.asarray(o1, float) - o0; c = np.einsum("ij,ij->i", d0, d1); a0 = d0 @ w; a1 = d1 @ w
