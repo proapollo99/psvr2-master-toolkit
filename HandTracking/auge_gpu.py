@@ -9,6 +9,8 @@ handpose_estimation_mediapipe, Stand 2023feb) nach modelle/. Fehlt etwas, nimmt 
 import contextlib, ctypes, os, sys, threading, cv2, numpy as np
 HIER = os.path.dirname(os.path.abspath(__file__))
 PALM, HAND = (os.path.join(HIER, "modelle", n + "_mediapipe_2023feb.onnx") for n in ("palm_detection", "handpose_estimation"))
+_NACH = os.path.join(HIER, "modelle", "handpose_estimation_psvr2.onnx")   # nachtrainiert (nachtraining.py, lokal); fehlt es, bleibt das Original
+if os.path.exists(_NACH): HAND = _NACH
 # PRAESENZ 0,7: Headset-Test 2026-12-20, 444 echte Haende mit Stereopaar: P1 0,85, 99,8 % bleiben; erfundene Haende im Hintergrund meist < 0,4
 SUCHE, PRAESENZ, GLEICH = 0.3, 0.7, 0.3          # Handsuche, Vertrauen in die Handpunkte; GLEICH = Ueberdeckung, ab der zwei Ausschnitte dieselbe Hand sind
 TEIL = [0, 1, 2, 3, 5, 6, 9, 10, 13, 14, 17, 18]  # Punkte, aus denen MediaPipe den naechsten Ausschnitt bildet
