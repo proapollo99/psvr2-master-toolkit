@@ -32,23 +32,25 @@ Version **2.11.0** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePace
 
 ## Funktionen
 
-Menü der App, gegliedert nach Zweck:
+Die App hat zwei Ansichten, umschaltbar unten im Menü: **Standard** zeigt das Nötige, **Erweitert** zusätzlich „Erweiterte Einstellungen“ und „Experimentell“. Ausgeblendete Einstellungen wirken weiter.
 
 | Gruppe | Seite | Zweck |
 |---|---|---|
 | Start | **Übersicht** | Aktueller Zustand von SteamVR, Brille und PC |
-| Einstellen | **SteamVR & Brille** | Bildrate, Auflösung, Zwischenbilder (Motion Smoothing), Standby – global |
-| | **Spiele** | Eigene Bildrate, Auflösung und Motion Smoothing pro Spiel |
 | | **Einrichtung** | Zentrieren, Höhe, Raum- und Blick-Kalibrierung |
-| | **Controller & Vibration** | Stick-Höchsttempo und Kennlinie, Zitterfilter, Trigger, Fingersensoren, Vibration |
-| | **Foveated Rendering** | Scharf nur dort rendern, wo man hinschaut (Eye-Tracking + Variable Rate Shading) |
-| | **Mixed Reality (Versuch)** | Kamerabild an gewählten Stellen ins Spiel einblenden – experimentell |
-| | **System** | Windows, NVIDIA-Treiber, SteamVR-Dienst; erkennt ersetzten Toolkit-Treiber |
-| Prüfen & Messen | **Gesamttest** | Ein Knopf: alle Prüfungen nacheinander, klares Ergebnis |
-| | **Messung & Optimal** | Echte Frame-Zeiten aus SteamVR messen, Hz/Auflösung pro Spiel anpassen |
+| | **System** | Windows, NVIDIA-Treiber, SteamVR-Dienst |
+| Einstellen | **SteamVR & Brille** | Bildrate, Auflösung, Motion Smoothing, Standby, Brillen-Vibration |
+| | **Spiele** | Eigene Werte pro Spiel, Freigabe für Foveated Rendering sowie Blick & Lidschlag |
+| Erweiterte Einstellungen | **Controller & Vibration** | Zitterfilter, Sprungwächter, Sticks mit Höchsttempo, Trigger, Finger, Vibration |
+| | **Blick & Lidschlag** | Bedienen ohne Controller: Verweil-Klick und Blinzel-Befehle |
+| | **Foveated Rendering** | Scharf nur dort rendern, wo man hinschaut |
+| Prüfen & Messen | **Gesamttest** | Alle Prüfungen nacheinander |
 | | **Headset-Test** | Anschluss, Sensoren, Display, Vibration, Eye-Tracking, Tracking |
-| | **Controller-Test** | Verbindungs- und Tracking-Abbrüche der Sense-Controller finden |
-| Verwalten | **Sicherungen** | Automatische Sicherung vor jeder Änderung, jeder Stand wiederherstellbar |
+| | **Controller-Test** | Verbindungs- und Tracking-Abbrüche finden |
+| | **Messung & Optimal** | Frame-Zeiten messen, Hz und Auflösung anpassen |
+| Experimentell | **Mixed Reality** | Kamerabild an gewählten Stellen ins Spiel einblenden (nur OpenXR, graues Bild) |
+| | **Hand & Finger** | Platzhalter, noch nicht eingebaut |
+| Verwalten | **Sicherungen** | Sicherung vor jeder Änderung, wiederherstellbar |
 | | **Protokoll** | Was die App in dieser Sitzung getan hat |
 
 Dazu: globale Tastenkürzel (auch im Spiel), Infobereich-Symbol, Selbsttest-Modus.
@@ -57,16 +59,20 @@ Dazu: globale Tastenkürzel (auch im Spiel), Infobereich-Symbol, Selbsttest-Modu
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/09-gesamttest.png" width="420" alt="Gesamttest"><br><sub>Gesamttest</sub></td>
-    <td><img src="docs/screenshots/10-messung-optimal.png" width="420" alt="Messung &amp; Optimal"><br><sub>Messung &amp; Optimal</sub></td>
+    <td><img src="docs/screenshots/00-menue-standard.png" width="420" alt="Menü „Standard“"><br><sub>Menü „Standard“</sub></td>
+    <td><img src="docs/screenshots/15-blick-lidschlag.png" width="420" alt="Blick &amp; Lidschlag"><br><sub>Blick &amp; Lidschlag</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/11-headset-test.png" width="420" alt="Headset-Test"><br><sub>Headset-Test</sub></td>
-    <td><img src="docs/screenshots/05-feinabstimmung.png" width="420" alt="Controller & Vibration"><br><sub>Controller & Vibration</sub></td>
+    <td><img src="docs/screenshots/03-spiele.png" width="420" alt="Spiele"><br><sub>Spiele</sub></td>
+    <td><img src="docs/screenshots/05-feinabstimmung.png" width="420" alt="Controller &amp; Vibration"><br><sub>Controller &amp; Vibration</sub></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/06-foveated-rendering.png" width="420" alt="Foveated Rendering"><br><sub>Foveated Rendering</sub></td>
-    <td><img src="docs/screenshots/13-sicherungen.png" width="420" alt="Sicherungen"><br><sub>Sicherungen</sub></td>
+    <td><img src="docs/screenshots/07-mixed-reality.png" width="420" alt="Mixed Reality (experimentell)"><br><sub>Mixed Reality (experimentell)</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/09-gesamttest.png" width="420" alt="Gesamttest"><br><sub>Gesamttest</sub></td>
+    <td><img src="docs/screenshots/10-messung-optimal.png" width="420" alt="Messung &amp; Optimal"><br><sub>Messung &amp; Optimal</sub></td>
   </tr>
 </table>
 
@@ -80,7 +86,7 @@ Alle Seiten: [docs/BEDIENUNG.md](docs/BEDIENUNG.md)
 
 ## Installation (Endnutzer)
 
-1. `PSVR2-Master-Toolkit-Installation.exe` starten (wird mit `Installer\Installer-bauen.ps1` erzeugt, liegt **nicht** im Repo).
+1. `PSVR2-Master-Toolkit-Installation.exe` von der [Release-Seite](https://github.com/proapollo99/psvr2-master-toolkit/releases) herunterladen und starten (selbst bauen: `Installer\Installer-bauen.ps1`).
 2. Der Assistent prüft Voraussetzungen, sichert die bisherigen Treiberdateien, installiert Eigenbau-Treiber + App
    nach `%LOCALAPPDATA%\Programs\PSVR2-Master-Toolkit` (keine Adminrechte) und legt Verknüpfungen an.
 3. Blockiert ein Virenscanner die EXE: ZIP entpacken und `Installieren.cmd` starten.
@@ -93,7 +99,7 @@ Details: [`Installer/LIESMICH.txt`](Installer/LIESMICH.txt) und [docs/INSTALLER.
 1. SteamVR starten, Brille aufsetzen.
 2. **Einrichtung**: Raum- und Blick-Kalibrierung (je einmalig).
 3. **Headset-Test** bzw. **Gesamttest**: Brille komplett prüfen.
-4. **Controller & Vibration**: Zitterfilter, Sticks, Trigger, Finger, Vibration.
+4. **Controller & Vibration** (Ansicht „Erweitert“): Zitterfilter, Sticks, Trigger, Finger, Vibration.
 
 | Kürzel | Aktion |
 |---|---|
@@ -114,7 +120,7 @@ Desktop/            WPF-App (C#, .NET 11) – Projekt FramePacer.csproj, EXE: PS
   Core/             Logik: SteamVR-Konfig, Messung, Sicherungen, Recenter, Eye-Check, MR, NVML …
   Pages/            Eine Klasse pro Menüseite
   Controls/         Eigene Steuerelemente (Ui, ZoneMap, ShapeEditor, Overlays …)
-Tests/              xUnit-Tests (39 Tests)
+Tests/              xUnit-Tests (70 Tests)
 OpenVRBridge.cs     Gemeinsame OpenVR-Anbindung (App + Konsolenversion)
 PSVR2-FramePacer.ps1  Ältere Konsolenversion (PowerShell 7), Start über Start.cmd
 FoveatedModul/      C++: OpenVR-Proxy + OpenXR-Layer für Foveated Rendering, Testszenen

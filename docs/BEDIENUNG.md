@@ -1,6 +1,6 @@
 # Bedienung
 
-> Bilder: Selbsttest der App (`--selftest`) vom 13.12.2026; Statusmeldungen zeigen den Zustand des Entwicklungs-PCs.
+> Bilder: Version 2.11.0, aufgenommen bei beendetem SteamVR auf dem Entwicklungs-PC; einzelne Ordnerpfade sind aus den Bildern entfernt.
 
 ## Erste Schritte
 
@@ -9,6 +9,12 @@
 3. **Headset-Test**: prüft die Brille komplett – oder **Gesamttest** für alle Prüfungen auf einen Knopf.
 4. **Controller & Vibration**: Zitterfilter, Sticks, Trigger, Finger, Vibration.
 
+## Menü
+
+Unten im Menü schaltet **Standard / Erweitert** zwischen der kurzen und der vollständigen Ansicht um. „Erweiterte Einstellungen“ und „Experimentell“ gibt es nur unter **Erweitert**; die dortigen Einstellungen wirken auch ausgeblendet weiter.
+
+  ![Menü Standard](screenshots/00-menue-standard.png)
+
 ## Seiten
 
 ### Start
@@ -16,64 +22,74 @@
 
   ![Übersicht](screenshots/01-uebersicht.png)
 
-
-### Einstellen
-- **SteamVR & Brille** – Bildrate, Auflösung, Zwischenbilder (Motion Smoothing) und Standby. Gilt für alle Spiele ohne eigene Einstellung.
-
-  ![SteamVR & Brille](screenshots/02-steamvr-brille.png)
-
-- **Spiele** – Bildrate, Auflösung und Motion Smoothing pro Spiel; wirkt beim nächsten Spielstart.
-
-  ![Spiele](screenshots/03-spiele.png)
-
-- **Einrichtung** – Zentrieren, Höhe, Raum- und Blick-Kalibrierung; vollständige Liste der Tastenkürzel.
+- **Einrichtung** – Zentrieren, Höhe, Raum- und Blick-Kalibrierung; Tastenkürzel.
 
   ![Einrichtung](screenshots/04-einrichtung.png)
-
-- **Controller & Vibration** – Sticks (mit Höchsttempo), Handzittern, Trigger, Fingersensoren, Vibration. Regler wirken erst nach **Übernehmen**.
-
-  ![Controller & Vibration](screenshots/05-feinabstimmung.png)
-
-- **Foveated Rendering** – nur dort scharf rendern, wo man hinschaut (Eye-Tracking + Variable Rate Shading). Spiele einzeln freigeben.
-
-  ![Foveated Rendering](screenshots/06-foveated-rendering.png)
-
-- **Mixed Reality (Versuch)** – Kamerabild an gewählten Stellen ins Spiel einblenden, nur in freigegebenen Spielen. Experimentell: die Kameras der Brille reichen für gute Qualität nicht aus.
-
-  ![Mixed Reality (Versuch)](screenshots/07-mixed-reality.png)
 
 - **System** – Windows, NVIDIA-Treiber, SteamVR-Dienst; meldet, wenn Steam den Toolkit-Treiber ersetzt hat.
 
   ![System](screenshots/08-system.png)
 
+### Einstellen
+- **SteamVR & Brille** – Bildrate, Auflösung, Motion Smoothing, Standby und Brillen-Vibration. Gilt für alle Spiele ohne eigene Einstellung.
+
+  ![SteamVR & Brille](screenshots/02-steamvr-brille.png)
+
+- **Spiele** – Werte pro Spiel (wirken beim nächsten Spielstart), Freigabe für Foveated Rendering sowie Blick & Lidschlag, Einträge aus der Liste entfernen (auf der Festplatte ändert sich nichts).
+
+  ![Spiele](screenshots/03-spiele.png)
+
+### Erweiterte Einstellungen
+- **Controller & Vibration** – Zitterfilter, Sprungwächter (Standard aus, noch nicht mit Brille getestet), Sticks mit Höchsttempo (noch nicht mit Brille getestet), Trigger, Fingersensoren, Vibration. Regler wirken erst nach **Übernehmen**.
+
+  ![Controller & Vibration](screenshots/05-feinabstimmung.png)
+
+- **Blick & Lidschlag** – Bedienen ohne Controller, beides anfangs aus. Braucht den mitgelieferten Treiber und die laufende App.
+  - **Verweil-Klick:** Punkt auf einen Knopf richten und ruhig halten (Standard 5 s); ein Ring zeigt die Restzeit.
+  - **Lidschlag-Befehle:** 2× Bestätigen, 3× Kontextmenü, 4× SteamVR-Menü (änderbar). Geschlossene Augen zählen als ein Lidschlag.
+  - **In Spielen** pausiert, bis das Spiel im Reiter „Spiele“ freigegeben ist; nur 4× bleibt. Mit eingeschalteten Controllern ruht alles.
+  - **Virtueller Controller** am Kopf, damit Bestätigen und Kontextmenü in Apps ankommen (noch nicht mit Brille getestet).
+
+  ![Blick & Lidschlag](screenshots/15-blick-lidschlag.png)
+
+- **Foveated Rendering** – Nur dort scharf rendern, wo man hinschaut (Eye-Tracking + Variable Rate Shading). Spiele einzeln freigeben.
+
+  ![Foveated Rendering](screenshots/06-foveated-rendering.png)
 
 ### Prüfen & Messen
-- **Gesamttest** – alle Prüfungen nacheinander mit klarem Ergebnis, ob etwas defekt ist.
+- **Gesamttest** – Alle Prüfungen nacheinander mit klarem Ergebnis.
 
   ![Gesamttest](screenshots/09-gesamttest.png)
 
-- **Messung & Optimal** – echte Frame-Zeiten aus SteamVR messen; Hz und Auflösung pro Spiel automatisch anpassen. Wertet jeden verpassten Frame einzeln aus (GPU-Spitze, CPU, gebündelte Aussetzer).
-
-  ![Messung & Optimal](screenshots/10-messung-optimal.png)
-
-- **Headset-Test** – Anschluss, Sensoren (IPD-Rad, Näherungssensor), Display, Vibration, Eye-Tracking, Tracking, Kamera-Bereiche.
+- **Headset-Test** – Anschluss, Sensoren, Display, Vibration, Eye-Tracking, Tracking.
 
   ![Headset-Test](screenshots/11-headset-test.png)
 
-- **Controller-Test** – findet Verbindungs- und Tracking-Abbrüche der Sense-Controller (live und aus dem Treiberprotokoll).
+- **Controller-Test** – Kamera-Test, Tausch-Test und Verbindungstest der Sense-Controller.
 
   ![Controller-Test](screenshots/12-controller-test.png)
 
+- **Messung & Optimal** – Echte Frame-Zeiten aus SteamVR messen; Hz und Auflösung pro Spiel anpassen.
+
+  ![Messung & Optimal](screenshots/10-messung-optimal.png)
+
+### Experimentell
+- **Mixed Reality** – Kamerabild an gewählten Stellen ins Spiel einblenden, nur in freigegebenen OpenXR-Spielen. Graues Bild, angenommene Entfernung, keine Verdeckung. Das schärfere Bild seit 2.10.0 ist im Spiel noch nicht getestet.
+
+  ![Mixed Reality](screenshots/07-mixed-reality.png)
+
+- **Hand & Finger** – Platzhalter; in der App noch nicht eingebaut.
+
+  ![Hand & Finger](screenshots/16-hand-finger.png)
 
 ### Verwalten
-- **Sicherungen** – jede Änderung wird vorher gesichert; jeder Stand ist wiederherstellbar.
+- **Sicherungen** – Jede Änderung wird vorher gesichert und ist wiederherstellbar.
 
   ![Sicherungen](screenshots/13-sicherungen.png)
 
-- **Protokoll** – alles, was die App in dieser Sitzung getan hat (auch in `PSVR2-Master-Toolkit.log`).
+- **Protokoll** – Alles, was die App in dieser Sitzung getan hat (auch in `PSVR2-Master-Toolkit.log`).
 
   ![Protokoll](screenshots/14-protokoll.png)
-
 
 ## Tastenkürzel (systemweit, auch im Spiel)
 
