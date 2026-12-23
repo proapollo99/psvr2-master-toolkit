@@ -3,7 +3,7 @@
 Windows-App zum **Einstellen, Prüfen und Messen der PlayStation VR2 am PC** (SteamVR + PS VR2 PC-Adapter).
 Version **2.3.0** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePacer*
 
-> Freie Software unter der GNU GPL v3 (siehe [Lizenz](#lizenz)).
+> Freie Software unter der MIT-Lizenz (siehe [Lizenz](#lizenz)).
 
 ![Übersicht](docs/screenshots/01-uebersicht.png)
 
@@ -153,11 +153,11 @@ C++-Module, Abhängigkeiten und Stolperfallen: [docs/BUILD.md](docs/BUILD.md)
 
 ## Lizenz
 
-© 2026 U.Meder – PSVR2 Master Toolkit. Freie Software unter der **GNU GPL v3**, siehe [LICENSE](LICENSE). Nutzen, ändern und weitergeben ist erlaubt; weitergegebene Fassungen müssen mit Quelltext unter derselben Lizenz stehen.
+© 2026 U.Meder – PSVR2 Master Toolkit. Eigener Code unter der **MIT-Lizenz**, siehe [LICENSE](LICENSE). Nutzen, ändern und weitergeben ist erlaubt, solange der Lizenztext mit Urheberangabe erhalten bleibt. Fassungen bis 2.3.0 wurden unter der GNU GPL v3 veröffentlicht.
 
 Enthaltene bzw. genutzte Fremdbestandteile mit eigener Lizenz:
 
-- **PSVR2 Toolkit** (BnuuySolutions und Mitwirkende) – MIT-Lizenz; nur als Build-Quelle, nicht im Repo.
+- **PSVR2 Toolkit** (BnuuySolutions und Mitwirkende) – MIT-Lizenz; Quelle mit unseren Änderungen in `Toolkit-Eigenbau/Treiber-Quelle/`, Lizenztext dort.
 - **AMD FidelityFX FSR 1.0 (EASU)**, angepasst in `mr-demo/core/camera.h` – MIT-Lizenz, siehe [mr-demo/DRITTANBIETER.md](mr-demo/DRITTANBIETER.md).
 - **.NET-Laufzeit** (Microsoft) – MIT-Lizenz; wird nur vom Installer mitgeliefert.
 - Sonys Treiber wird **nicht** mitgeliefert – er stammt immer aus der eigenen PlayStation VR2 App.

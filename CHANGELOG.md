@@ -2,6 +2,13 @@
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
 
+## [2.4.0] – 2026-12-23
+### Hinzugefügt
+- Treiber: Live-Bilder aller vier Headset-Kameras (640×640, 60 Bilder/s, vom Headset entzerrt), nur an, solange ein Programm sie anfordert; Python-Leser `HandTracking/kamera4.py`.
+- Treiber: Kalibrierdaten im Treiberlog (Diagnose).
+### Geändert
+- Lizenz: MIT statt GNU GPL v3.
+
 ## [2.3.0] – 2026-12-20
 ### Hinzugefügt
 - Controller-Test: Positions-Aufzeichnung des Treibers samt Beschleunigungssensor, in der Auswertung je Sprung: Fehler der Kamera-Ortung oder echte Bewegung.

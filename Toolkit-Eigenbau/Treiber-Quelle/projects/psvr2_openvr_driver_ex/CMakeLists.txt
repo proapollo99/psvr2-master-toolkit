@@ -31,6 +31,7 @@ add_library(psvr2_openvr_driver_ex SHARED
   device_provider_proxy.cpp
   driver_context_proxy.cpp
   driver_host_proxy.cpp
+  four_cameras.cpp
   hmd_driver_factory.cpp
   hmd_driver_loader.cpp
   hmd_device_camera.cpp

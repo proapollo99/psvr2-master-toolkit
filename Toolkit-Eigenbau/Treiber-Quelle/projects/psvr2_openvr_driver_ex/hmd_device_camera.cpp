@@ -94,6 +94,12 @@ bool HmdDeviceCamera::LoadCalibrationFromShareManager() {
 
       Util::DriverLog("Loaded calibration for camera {} from ShareManager: fx={}, fy={}, cx={}, cy={}", camId, m_calibration[camId].fx, m_calibration[camId].fy,
                       m_calibration[camId].cx, m_calibration[camId].cy);
+      // Nur Diagnose: alle 20 Verzerrungskoeffizienten ins Treiberlog schreiben (Handtracking-Projekt)
+      const double *pc = m_calibration[camId].params.params;
+      Util::DriverLog("CALIBDUMP cam={} p0-9: {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g}", camId, pc[0], pc[1], pc[2], pc[3], pc[4], pc[5], pc[6], pc[7],
+                      pc[8], pc[9]);
+      Util::DriverLog("CALIBDUMP cam={} p10-19: {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g}", camId, pc[10], pc[11], pc[12], pc[13], pc[14], pc[15], pc[16],
+                      pc[17], pc[18], pc[19]);
     }
   }
   return anyLoaded;

@@ -14,6 +14,7 @@
 #include "driver_hooks/usb_thread_hooks.h"
 #include "driver_hooks/vr_dialog_manager_hooks.h"
 #include "driver_interface/share_manager.h"
+#include "four_cameras.h"
 #include "hmd_driver_loader.h"
 #include "utils/hook_lib.h"
 #include "trigger_effect_manager.h"
@@ -87,7 +88,10 @@ void DeviceProviderProxy::Cleanup() {
 
 const char *const *DeviceProviderProxy::GetInterfaceVersions() { return m_pDeviceProvider->GetInterfaceVersions(); }
 
-void DeviceProviderProxy::RunFrame() { m_pDeviceProvider->RunFrame(); }
+void DeviceProviderProxy::RunFrame() {
+  m_pDeviceProvider->RunFrame();
+  FourCameras::RunFrame();
+}
 
 bool DeviceProviderProxy::ShouldBlockStandbyMode() { return m_pDeviceProvider->ShouldBlockStandbyMode(); }
 

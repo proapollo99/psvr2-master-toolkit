@@ -1,6 +1,7 @@
 #include "usb_thread_hooks.h"
 
 #include "../driver_interface/caesar_manager.h"
+#include "four_cameras.h"
 #include "hmd2_gaze.h"
 #include "hmd_device_camera.h"
 #include "hmd_driver_loader.h"
@@ -152,7 +153,7 @@ int CaesarUsbThreadImage__pollHook(void *thisptr) {
     if (a1->image_data.magic[0] == 'V' && a1->image_data.magic[1] == 'I') {
       if (a1->image_data.image_type == 6) {
         CustomShareManager::getSingleton()->setGazeImage((unsigned char *)&a1->image_data);
-      } else if (a1->image_data.image_type == 11) {
+      } else if (a1->image_data.image_type == 11 || a1->image_data.image_type == 0 || a1->image_data.image_type == 3) {
         static HmdDeviceCamera *pHmdDeviceCamera = HmdDeviceCamera::Instance();
 
         int64_t hmdToHostOffset;
@@ -167,7 +168,11 @@ int CaesarUsbThreadImage__pollHook(void *thisptr) {
 
         uint64_t ticks = static_cast<uint64_t>(timeOffset * static_cast<double>(frequency.QuadPart));
 
-        pHmdDeviceCamera->UploadBC4(ticks, a1->image_data.data);
+        if (a1->image_data.image_type == 11) {
+          pHmdDeviceCamera->UploadBC4(ticks, a1->image_data.data);
+        } else {
+          FourCameras::OnImage(reinterpret_cast<const uint8_t *>(&a1->image_data), ticks);
+        }
       }
     }
   }
