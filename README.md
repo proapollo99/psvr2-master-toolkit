@@ -16,7 +16,7 @@ Version **2.11.0** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePace
 - **App:** Umschalter „Standard / Erweitert“, neu gegliedertes Menü.
 - **Mixed Reality** (experimentell): schärferes Kamerabild.
 
-**Teststand:** Mit der Brille geprüft sind Verweil-Klick und Lidschlag-Befehle grundsätzlich (Version 2.7.0) sowie die Einblendung des Ladekreises. Nicht mit der Brille geprüft: Sprungwächter, Höchsttempo, virtueller Controller, Mixed Reality im Spiel und die Blinzel-Änderung aus 2.11.0.
+**Teststand:** Mit der Brille geprüft sind Verweil-Klick mit Ladekreis, Lidschlag-Befehle (2×, 3×, 4×, Stand 2.11.0), der Sprungwächter im Controller-Test, das Höchsttempo der Sticks und Mixed Reality in einem OpenXR-Spiel. Nicht mit der Brille geprüft ist der virtuelle Controller in VR-Apps. Mixed Reality bleibt experimentell.
 
 ## Inhalt
 

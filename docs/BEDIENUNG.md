@@ -40,7 +40,7 @@ Unten im Menü schaltet **Standard / Erweitert** zwischen der kurzen und der vol
   ![Spiele](screenshots/03-spiele.png)
 
 ### Erweiterte Einstellungen
-- **Controller & Vibration** – Zitterfilter, Sprungwächter (Standard aus, noch nicht mit Brille getestet), Sticks mit Höchsttempo (noch nicht mit Brille getestet), Trigger, Fingersensoren, Vibration. Regler wirken erst nach **Übernehmen**.
+- **Controller & Vibration** – Zitterfilter, Sprungwächter (Standard aus), Sticks mit Höchsttempo, Trigger, Fingersensoren, Vibration. Regler wirken erst nach **Übernehmen**.
 
   ![Controller & Vibration](screenshots/05-feinabstimmung.png)
 
@@ -74,7 +74,7 @@ Unten im Menü schaltet **Standard / Erweitert** zwischen der kurzen und der vol
   ![Messung & Optimal](screenshots/10-messung-optimal.png)
 
 ### Experimentell
-- **Mixed Reality** – Kamerabild an gewählten Stellen ins Spiel einblenden, nur in freigegebenen OpenXR-Spielen. Graues Bild, angenommene Entfernung, keine Verdeckung. Das schärfere Bild seit 2.10.0 ist im Spiel noch nicht getestet.
+- **Mixed Reality** – Kamerabild an gewählten Stellen ins Spiel einblenden, nur in freigegebenen OpenXR-Spielen. Graues Bild, angenommene Entfernung, keine Verdeckung.
 
   ![Mixed Reality](screenshots/07-mixed-reality.png)
 
