@@ -1,13 +1,22 @@
 # PSVR2 Master Toolkit
 
 Windows-App zum **Einstellen, Prüfen und Messen der PlayStation VR2 am PC** (SteamVR + PS VR2 PC-Adapter).
-Version **2.3.0** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePacer*
+Version **2.11.0** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePacer*
 
 > Freie Software unter der MIT-Lizenz (siehe [Lizenz](#lizenz)).
 
 ![Übersicht](docs/screenshots/01-uebersicht.png)
 
 ---
+
+## Neu seit 2.4.0
+
+- **Blick & Lidschlag** (anfangs aus): Verweil-Klick mit Ladekreis, Lidschlag-Befehle (2× Bestätigen, 3× Kontextmenü, 4× SteamVR-Menü), virtueller Controller am Kopf, Freigabe pro Spiel.
+- **Controller:** Sprungwächter und Höchsttempo für die Sticks.
+- **App:** Umschalter „Standard / Erweitert“, neu gegliedertes Menü.
+- **Mixed Reality** (experimentell): schärferes Kamerabild.
+
+**Teststand:** Mit der Brille geprüft sind Verweil-Klick und Lidschlag-Befehle grundsätzlich (Version 2.7.0) sowie die Einblendung des Ladekreises. Nicht mit der Brille geprüft: Sprungwächter, Höchsttempo, virtueller Controller, Mixed Reality im Spiel und die Blinzel-Änderung aus 2.11.0.
 
 ## Inhalt
 
@@ -31,7 +40,7 @@ Menü der App, gegliedert nach Zweck:
 | Einstellen | **SteamVR & Brille** | Bildrate, Auflösung, Zwischenbilder (Motion Smoothing), Standby – global |
 | | **Spiele** | Eigene Bildrate, Auflösung und Motion Smoothing pro Spiel |
 | | **Einrichtung** | Zentrieren, Höhe, Raum- und Blick-Kalibrierung |
-| | **Feinabstimmung** | Controller-Empfindlichkeit, Zitterfilter, Finger, Vibration |
+| | **Controller & Vibration** | Stick-Höchsttempo und Kennlinie, Zitterfilter, Trigger, Fingersensoren, Vibration |
 | | **Foveated Rendering** | Scharf nur dort rendern, wo man hinschaut (Eye-Tracking + Variable Rate Shading) |
 | | **Mixed Reality (Versuch)** | Kamerabild an gewählten Stellen ins Spiel einblenden – experimentell |
 | | **System** | Windows, NVIDIA-Treiber, SteamVR-Dienst; erkennt ersetzten Toolkit-Treiber |
@@ -53,7 +62,7 @@ Dazu: globale Tastenkürzel (auch im Spiel), Infobereich-Symbol, Selbsttest-Modu
   </tr>
   <tr>
     <td><img src="docs/screenshots/11-headset-test.png" width="420" alt="Headset-Test"><br><sub>Headset-Test</sub></td>
-    <td><img src="docs/screenshots/05-feinabstimmung.png" width="420" alt="Feinabstimmung"><br><sub>Feinabstimmung</sub></td>
+    <td><img src="docs/screenshots/05-feinabstimmung.png" width="420" alt="Controller & Vibration"><br><sub>Controller & Vibration</sub></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/06-foveated-rendering.png" width="420" alt="Foveated Rendering"><br><sub>Foveated Rendering</sub></td>
@@ -84,7 +93,7 @@ Details: [`Installer/LIESMICH.txt`](Installer/LIESMICH.txt) und [docs/INSTALLER.
 1. SteamVR starten, Brille aufsetzen.
 2. **Einrichtung**: Raum- und Blick-Kalibrierung (je einmalig).
 3. **Headset-Test** bzw. **Gesamttest**: Brille komplett prüfen.
-4. **Feinabstimmung**: Zitterfilter, Sticks, Trigger, Finger, Vibration.
+4. **Controller & Vibration**: Zitterfilter, Sticks, Trigger, Finger, Vibration.
 
 | Kürzel | Aktion |
 |---|---|

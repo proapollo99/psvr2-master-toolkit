@@ -239,6 +239,9 @@ namespace FramePacer
 
         // ---------- System (Indizes aus VR_IVRSystem_FnTable, IVRSystem_026) ----------
         public const int MaxDevices = 64, ClassController = 2, TrackingOk = 200;
+        /// <summary>Echter Controller (der virtuelle Blick-Controller des Treibers zaehlt nicht).</summary>
+        public static bool IsRealController(uint dev) { return DeviceClass(dev) == ClassController && IsRealModel(PropString(dev, 1001)); }
+        public static bool IsRealModel(string model) { return model == null || (!model.Contains("Blick-Controller") && !model.StartsWith("PSVR2 Hand")); }
         public static bool SystemAvailable { get { return _sys != IntPtr.Zero; } }
 
         public static DevicePose[] GetPoses() { return GetPoses(1); }
@@ -270,6 +273,7 @@ namespace FramePacer
 
         // ---------- Overlay (Indizes aus VR_IVROverlay_FnTable, IVROverlay_028) ----------
         public static bool OverlayAvailable { get { return _ov != IntPtr.Zero; } }
+        public static bool DashboardVisible() { return Fn<D_Bool>(_ov, 68)(); }          // IsDashboardVisible
         public static int OverlayCreate(string key, string name, out ulong handle)
         {
             ulong h = 0; int e = Fn<D_FindOverlay>(_ov, 0)(key, ref h);                 // FindOverlay: schon vorhanden (z. B. nach Neustart der Seite)?

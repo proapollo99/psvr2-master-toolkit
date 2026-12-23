@@ -1,5 +1,7 @@
+using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
+using FramePacer.Core;
 
 namespace FramePacer.App.Pages;
 
@@ -11,6 +13,8 @@ public abstract class PageBase : UserControl
     public abstract string Icon { get; }
     protected readonly StackPanel Body = new();
     readonly ScrollViewer _scroll;
+
+    protected const string Sec = "playstation_vr2_ex";
 
     protected PageBase()
     {
@@ -31,4 +35,26 @@ public abstract class PageBase : UserControl
     protected abstract void Build();
     protected void Add(UIElement e) => Body.Children.Add(e);
     public virtual void OnShown() => Refresh();
+
+    protected void Set(string key, int value, int def, string reason) => _ = Controls.Ui.Guard(async () =>
+    {
+        await Task.Run(() => VrConfig.Update($"{reason}-{value}", c =>
+        {
+            var x = VrConfig.Section(c, Sec, true);
+            if (value == def) x.Remove(key); else x[key] = value;
+        }));
+        AppLog.Ok($"Controller & Vibration: {reason} = {value}.");
+        Refresh();
+    });
+
+    protected void SetBool(string key, bool value, bool def, string reason) => _ = Controls.Ui.Guard(async () =>
+    {
+        await Task.Run(() => VrConfig.Update($"{reason}-{(value ? "an" : "aus")}", c =>
+        {
+            var x = VrConfig.Section(c, Sec, true);
+            if (value == def) x.Remove(key); else x[key] = value;
+        }));
+        AppLog.Ok($"Controller & Vibration: {reason} {(value ? "an" : "aus")}.");
+        Refresh();
+    });
 }

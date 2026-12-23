@@ -84,6 +84,26 @@ public sealed class MixedRealityTests : IDisposable
     const string Datei = "# Kopf\nschema_version = 1\nallowed_apps = a.exe\n\n[region1]\ntype = window   # altes Fenster\nx = 0.5\n\n# vor Region 2\n[region2]\ntype = custom\nenabled = true\nx = 0,25\nwidth = 0.2\npoints = -0.5,-0.5; 0.5,-0.5; 0,0.5   # Dreieck\n\n[region4]\ntype = custom\npoints = 1,1; 2,2\nx = 7\nwidth = 0\nheight = abc\ninvert = true\n";
     const string Sechseck = "0.000,-0.500; 0.500,-0.250; 0.500,0.250; 0.000,0.500; -0.500,0.250; -0.500,-0.250";
 
+    [Fact]
+    public void Kalibrierung_aus_dem_Treiberprotokoll()
+    {
+        string Kopf(int c) => $"x [Info] - playstation_vr2: Loaded calibration for camera {c} from ShareManager: fx=381.3, fy=381.3, cx=506.3, cy=503.5";
+        string Teil(int c, string t, string v) => $"x [Info] - playstation_vr2: CALIBDUMP cam={c} p{t}: {v} 2 3 4 5 6 7 8 9 -5.01e-06";
+        var log = new[] { Kopf(0), Teil(0, "0-9", "1"), Teil(0, "10-19", "1"), Kopf(1), Teil(1, "0-9", "9"), Teil(1, "10-19", "1"), Teil(1, "0-9", "7") };
+        var text = MixedReality.CalibrationFromLog(log);
+        Assert.StartsWith("cam0 = 381.3 381.3 506.3 503.5 1 2 3", text);
+        Assert.Contains("\ncam1 = 381.3 381.3 506.3 503.5 7 2 3", text);      // die letzte Meldung gilt
+        Assert.Equal(24, text.Split('\n')[0].Split(' ').Length - 2);
+        Assert.Null(MixedReality.CalibrationFromLog(log.Take(5)));             // zweite Kamera unvollständig
+        var datei = Path.Combine(_dir, "vrserver.txt");
+        File.WriteAllLines(datei, log.Take(2));
+        MixedReality.UpdateCalibration(datei);
+        Assert.False(MixedReality.HasCalibration);
+        File.WriteAllLines(datei, log);
+        MixedReality.UpdateCalibration(datei);
+        Assert.True(MixedReality.HasCalibration);
+    }
+
     void Schreibe(string t) => File.WriteAllText(MixedReality.Ini, t);
 
     [Fact]

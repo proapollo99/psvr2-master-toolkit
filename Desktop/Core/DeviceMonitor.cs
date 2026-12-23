@@ -48,7 +48,7 @@ public static class DeviceMonitor
             {
                 int cls = OpenVR.DeviceClass(i);
                 if (cls == 1) hmd = Read("Brille", i, poses[i], false);
-                else if (cls == OpenVR.ClassController)
+                else if (OpenVR.IsRealController(i))
                 {
                     int role = OpenVR.ControllerRole(i);
                     var model = OpenVR.PropString(i, PropModel);

@@ -42,7 +42,7 @@ public static class StressTest
         long mem0 = GC.GetTotalMemory(true); int h0 = Process.GetCurrentProcess().HandleCount; _lastHandles = h0;
 
         // 1. Seiten: 15 Runden durch alle Seiten
-        var pages = new[] { typeof(OverviewPage), typeof(AllInOnePage), typeof(MeasurePage), typeof(SteamVrPage), typeof(GamesPage), typeof(ControllerPage), typeof(TuningPage), typeof(SetupPage), typeof(HeadsetTestPage), typeof(FoveatedPage), typeof(SystemPage), typeof(BackupsPage), typeof(LogPage) };
+        var pages = new[] { typeof(OverviewPage), typeof(AllInOnePage), typeof(MeasurePage), typeof(SteamVrPage), typeof(GamesPage), typeof(ControllerPage), typeof(TuningPage), typeof(EyePage), typeof(HandPage), typeof(MixedRealityPage), typeof(SetupPage), typeof(HeadsetTestPage), typeof(FoveatedPage), typeof(SystemPage), typeof(BackupsPage), typeof(LogPage) };
         var sw = Stopwatch.StartNew(); int shown = 0;
         for (int r = 0; r < 15; r++)
             foreach (var t in pages)
@@ -176,7 +176,7 @@ public static class StressTest
         if (SteamVr.Running)
             await Task.Run(() => Try("Feinabstimmung: 8 Werte setzen, lesen, zurücksetzen", () =>
             {
-                var keys = new (string k, object v)[] { ("toolsPoseSmoothing", 35), ("toolsPosePitchDeg", 5), ("toolsStickDeadzone", 10), ("toolsStickCurve", 150), ("toolsTriggerStart", 10), ("toolsTriggerEnd", 90), ("toolsFingerGain", 150), ("toolsFingerTracking", false) };
+                var keys = new (string k, object v)[] { ("toolsPoseSmoothing", 35), ("toolsPosePitchDeg", 5), ("toolsStickDeadzone", 10), ("toolsStickCurve", 150), ("toolsStickMax", 60), ("toolsTriggerStart", 10), ("toolsTriggerEnd", 90), ("toolsFingerGain", 150), ("toolsFingerTracking", false) };
                 VrConfig.Update("stresstest-setzen", c => { var x = VrConfig.Section(c, "playstation_vr2_ex", true); foreach (var (k, v) in keys) x[k] = v is bool bb ? System.Text.Json.Nodes.JsonValue.Create(bb) : System.Text.Json.Nodes.JsonValue.Create((int)v); });
                 Thread.Sleep(800);
                 var sec = VrConfig.Section(VrConfig.Read(), "playstation_vr2_ex");

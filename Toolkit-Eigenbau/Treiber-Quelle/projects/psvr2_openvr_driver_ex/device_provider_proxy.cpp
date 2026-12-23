@@ -103,7 +103,7 @@ void DeviceProviderProxy::InitOnce() {
   static bool isRunningOnWine = Util::IsRunningOnWine();
 
   // Log ourselves here to show that we're proxied.
-  Util::DriverLog("PlayStation VR2 Toolkit - v{}.{}.{} [{}] (Eigenbau PSVR2-Tools, Feinabstimmung 1)",DRIVER_VERSION_MAJOR, DRIVER_VERSION_MINOR, DRIVER_VERSION_PATCH, DRIVER_VERSION_BRANCH);
+  Util::DriverLog("PlayStation VR2 Toolkit - v{}.{}.{} [{}] (Eigenbau PSVR2-Tools, Feinabstimmung 2)",DRIVER_VERSION_MAJOR, DRIVER_VERSION_MINOR, DRIVER_VERSION_PATCH, DRIVER_VERSION_BRANCH);
 #if DRIVER_IS_PRERELEASE
   Util::DriverLog("You are using a pre-release build of PlayStation VR2 Toolkit, please report any issues that may occur to the developers!");
 #elif DRIVER_IS_EXPERIMENTAL

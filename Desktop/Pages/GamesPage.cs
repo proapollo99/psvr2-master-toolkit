@@ -15,7 +15,7 @@ public sealed class GamesPage : PageBase
 
     bool _showAll;
     readonly Dictionary<string, Task<(string Dir, Foveated.GameApi Api, List<string> AntiCheat)>> _api = new();
-    static readonly string[] OwnKeys = { "preferredRefreshRate", "resolutionScale", "motionSmoothingOverride", "framesToThrottle", "additionalFramesToPredict" };
+    static readonly string[] OwnKeys = { "preferredRefreshRate", "resolutionScale", "motionSmoothingOverride", "framesToThrottle", "additionalFramesToPredict", HeadDot.GameKey };
 
     void Set(string key, string reason, Action<JsonObject> mutate) => _ = Ui.Guard(async () =>
     {
@@ -32,7 +32,7 @@ public sealed class GamesPage : PageBase
         bool perApp = VrConfig.Bool(sv, "enablePerAppFPS") == true;
         var hist = Measurement.History();
 
-        var games = cfg.Where(kv => VrConfig.IsGameKey(kv.Key) && kv.Value is JsonObject)
+        var games = cfg.Where(kv => VrConfig.IsGameKey(kv.Key) && kv.Value is JsonObject { Count: > 0 })
             .Select(kv => (key: kv.Key, sec: (JsonObject)kv.Value, name: SteamVr.DisplayName(kv.Key)))
             .Select(g => (g.key, g.sec, g.name, last: hist.FirstOrDefault(h => h.AppKey == g.key),
                 installed: !g.name.Contains("(nicht installiert)"), own: OwnKeys.Any(k => g.sec.ContainsKey(k))))
@@ -129,6 +129,10 @@ public sealed class GamesPage : PageBase
             Set(key, $"spiel-ms-{v}", x => { if ((int)v == 0) x.Remove("motionSmoothingOverride"); else x["motionSmoothingOverride"] = (int)v; }))));
 
         sp.Children.Add(FoveatedRow(key));
+        bool blick = VrConfig.Bool(s, HeadDot.GameKey) == true;
+        sp.Children.Add(Ui.Row("Blick & Lidschlag im Spiel", Ui.Switch(blick ? "an" : "aus", blick, v =>
+            Set(key, "spiel-blick", x => { if (v) x[HeadDot.GameKey] = true; else x.Remove(HeadDot.GameKey); })),
+            "Aus: In diesem Spiel kein Blinzeln, kein Verweil-Klick und kein Punkt; nur viermal blinzeln öffnet das SteamVR-Menü. Wirkt sofort."));
         if (last != null)
         {
             DateTime.TryParse(last.Zeit, out var t);
@@ -150,6 +154,13 @@ public sealed class GamesPage : PageBase
                 if (Ui.Confirm($"Eigene Einstellungen für „{name}“ entfernen? Das Spiel nutzt dann die globalen Werte."))
                     Set(key, "spiel-reset", x => { foreach (var k in OwnKeys) x.Remove(k); });
             }));
+        btns.Add(Ui.Btn("Aus der Liste entfernen", (_, _) =>
+        {
+            if (!Ui.Confirm($"„{name}“ aus der Liste entfernen? Gelöscht werden nur die SteamVR-Einstellungen dieses Eintrags (vorher gesichert). Am Spiel auf der Festplatte ändert sich nichts.")) return;
+            if (AppSettings.Current.GameExes.Remove(key)) AppSettings.Current.Save();
+            // Abschnitt leeren statt loeschen: nur einzelne Werte lassen sich auch an ein laufendes SteamVR uebergeben
+            Set(key, "spiel-entfernen", x => x.Clear());
+        }, false, "Löscht nur diese Zeile, nie etwas auf der Festplatte"));
         sp.Children.Add(Ui.Buttons(btns.ToArray()));
         return Ui.Card(name, sp, key);
     }

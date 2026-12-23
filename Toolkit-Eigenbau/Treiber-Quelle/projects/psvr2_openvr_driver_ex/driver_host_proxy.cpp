@@ -1,6 +1,7 @@
 #include "driver_host_proxy.h"
 
 #include "controller_tuning.h"
+#include "head_click.h"
 
 #include "hmd_math.h"
 #include "hmd_types.h"
@@ -42,6 +43,9 @@ bool DriverHostProxy::TrackedDeviceAdded(const char *pchDeviceSerialNumber, vr::
 
 void DriverHostProxy::TrackedDevicePoseUpdated(uint32_t unWhichDevice, const vr::DriverPose_t &newPose, uint32_t unPoseStructSize) {
   DeviceType deviceType = GetDeviceType(unWhichDevice);
+  if (deviceType == DeviceType::HMD) {
+    HeadClick::OnHmdPose(newPose);
+  }
   if (deviceType != DeviceType::SenseControllerLeft && deviceType != DeviceType::SenseControllerRight) {
     return m_pDriverHost->TrackedDevicePoseUpdated(unWhichDevice, newPose, unPoseStructSize);
   }

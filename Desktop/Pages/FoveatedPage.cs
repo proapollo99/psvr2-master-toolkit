@@ -95,7 +95,10 @@ public sealed class FoveatedPage : PageBase
             var g = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
             var bp = new StackPanel { Orientation = Orientation.Horizontal };
             if (inst) bp.Children.Add(Ui.Btn("Aktualisieren", (_, _) => Do(() => Foveated.InstallOpenVr(dir)), false, "Neueste Modul-Version in den Spielordner kopieren"));
-            bp.Children.Add(Ui.Btn("Entfernen", (_, _) => { if (Ui.Confirm($"Modul aus „{dir}“ entfernen und Original wiederherstellen?")) Do(() => Foveated.UninstallOpenVr(dir)); }));
+            bp.Children.Add(Ui.Btn("Entfernen", (_, _) => { if (Ui.Confirm($"Eintrag „{dir}“ entfernen? Ist das gesicherte Original noch da, wird es wiederhergestellt.")) Do(() =>
+            {
+                if (!Foveated.UninstallOpenVr(dir)) AppLog.Warn($"{dir}: Eintrag entfernt, kein gesichertes Original gefunden. Falls das Spiel nicht startet: in Steam „Dateien auf Fehler überprüfen“.");
+            }); }));
             DockPanel.SetDock(bp, Dock.Right); g.Children.Add(bp);
             g.Children.Add(Ui.Status(inst ? Level.Ok : Level.Warn, inst ? dir : dir + " (nicht mehr installiert)"));
             sp.Children.Add(g);

@@ -14,6 +14,8 @@ public sealed class SteamVrPage : PageBase
     public override string Icon => "";
 
     int _customPct = -1;
+    static int _rumbleHz = 20;
+    static Task<bool?> _unlockedProbe;
 
     void Set(string reason, Action<JsonObject> mutate) => _ = Ui.Guard(async () =>
     {
@@ -21,6 +23,13 @@ public sealed class SteamVrPage : PageBase
         Refresh();
         MainWindow.Instance?.RefreshStatus();
     });
+
+    public override void OnShown()
+    {
+        // Ergebnis „nicht feststellbar“ beim naechsten Oeffnen neu pruefen (z. B. SteamVR inzwischen gestartet)
+        if (_unlockedProbe is { IsCompleted: true } t && (!t.IsCompletedSuccessfully || t.Result == null)) _unlockedProbe = null;
+        base.OnShown();
+    }
 
     protected override void Build()
     {
@@ -82,6 +91,7 @@ public sealed class SteamVrPage : PageBase
         info.Children.Add(Ui.Status(Level.Info, $"Brille: {hmd.PanelW}×{hmd.PanelH} pro Auge, {Ui.N(hmd.Hz, 2)} Hz, SteamVR 100 % = {hmd.RecW}×{hmd.RecH} (Quelle: {hmd.Source})."));
         info.Children.Add(Ui.Status(Level.Info, SteamVr.Running ? "SteamVR läuft – Änderungen werden sofort live übergeben." : "SteamVR ist beendet – Änderungen werden direkt in die Datei geschrieben."));
         info.Children.Add(Ui.Status(Level.Info, "Vor jeder Änderung wird automatisch eine Sicherung angelegt (Seite „Sicherungen“)."));
+        Add(RumbleCard());
         Add(StandbyCard());
         Add(Ui.Card("Hinweise", info));
     }
@@ -121,5 +131,76 @@ public sealed class SteamVrPage : PageBase
             AppLog.Ok($"{(key == "turnOffScreensTimeout" ? "Brille geht" : "Controller gehen")} jetzt nach {Fmt(s)} in den Energiesparmodus.");
             Refresh();
         }), ToPos(def));
+    }
+
+    UIElement RumbleCard()
+    {
+        var vb = new StackPanel();
+        if (_unlockedProbe == null) { _unlockedProbe = Task.Run(ProbeUnlocked); _unlockedProbe.ContinueWith(_ => Dispatcher.BeginInvoke(Refresh)); }
+        bool? unlocked = _unlockedProbe.IsCompletedSuccessfully ? _unlockedProbe.Result : null;
+        vb.Children.Add(Ui.Status(unlocked == true ? Level.Ok : Level.Warn, unlocked switch
+        {
+            true => "Deine Brille ist freigeschaltet (Jailbreak) – die Vibration der Brille funktioniert.",
+            false => "Deine Brille hat Sonys Original-Firmware: Die Vibration der Brille ist dann gesperrt. Der Befehl wird angenommen, aber die Brille vibriert nicht – laut PSVR2 Toolkit geht das nur mit „Jailbreak“ (veränderte Brillen-Firmware, mit Risiko). Das ist kein Defekt; Spiele am PC nutzen die Brillen-Vibration ohnehin nicht.",
+            _ => _unlockedProbe.IsCompleted ? "Ob die Brille die Vibration unterstützt, lässt sich nur mit laufendem SteamVR und Toolkit prüfen." : "Prüfe, ob die Brille die Vibration unterstützt …",
+        }));
+        vb.Children.Add(Ui.Row("Stärke (Frequenz)", Ui.Tune(10, 25, _rumbleHz, 1, v => $"{v:F0} Hz", v =>
+        {
+            _rumbleHz = (int)v;
+            if (_rumbleOn) ToolkitApi.Rumble(_rumbleHz);
+        }, 20), "10 Hz = sanft, 25 Hz = kräftig (die Brille kann nur 10–25 Hz)."));
+        vb.Children.Add(Ui.Row("Dauerhaft an", Ui.Switch(_rumbleOn ? "an" : "aus", _rumbleOn, v =>
+        {
+            if (v)
+            {
+                if (!ToolkitApi.Acquire()) { AppLog.Warn("Brillen-Vibration: " + ToolkitApi.LastError); Refresh(); return; }
+                int r = ToolkitApi.Rumble(_rumbleHz);
+                if (r != 0) { ToolkitApi.Release(); AppLog.Warn(r == -1 ? "Brillen-Vibration: Toolkit-Treiber läuft nicht (SteamVR an? Toolkit installiert?)." : $"Brillen-Vibration abgelehnt ({r})."); Refresh(); return; }
+                _rumbleOn = true; AppLog.Ok($"Brillen-Vibration an ({_rumbleHz} Hz).");
+            }
+            else StopRumble();
+            Refresh();
+        }), "Spiele am PC steuern die Vibration der Brille nicht selbst – hier kannst du sie von Hand ein- und ausschalten."));
+        vb.Children.Add(Ui.Buttons(Ui.Btn("2 Sekunden testen", async (b, _) => await Ui.Guard(async () =>
+        {
+            if (_rumbleOn) return;
+            if (!ToolkitApi.Acquire()) { AppLog.Warn("Brillen-Vibration: " + ToolkitApi.LastError); return; }
+            try
+            {
+                int r = ToolkitApi.Rumble(_rumbleHz);
+                if (r != 0) { AppLog.Warn(r == -1 ? "Brillen-Vibration: Toolkit-Treiber läuft nicht." : $"Brillen-Vibration abgelehnt ({r})."); return; }
+                await Task.Delay(2000);
+                ToolkitApi.Rumble(0);
+                AppLog.Ok("Brillen-Vibration getestet.");
+            }
+            finally { ToolkitApi.Release(); }
+        }, b as Button))));
+        return Ui.Card("Vibration der Brille", vb);
+    }
+
+    /// <summary>Freigeschaltete Brille (Jailbreak)? Erkennbar am Augenkamera-Bild, das nur dann ankommt. null = nicht feststellbar.</summary>
+    static bool? ProbeUnlocked()
+    {
+        if (!SteamVr.Running || !ToolkitApi.Acquire()) return null;
+        try { return ToolkitApi.DriverActive ? ToolkitApi.ReadEyeImage(500) != null : null; }
+        finally { ToolkitApi.Release(); }
+    }
+    static bool _rumbleOn;
+
+    public static void ToggleRumble()
+    {
+        if (_rumbleOn) { StopRumble(); Speech.Say("Brillen-Vibration aus", true); return; }
+        if (!ToolkitApi.Acquire()) { Speech.Say("Toolkit nicht erreichbar", true); return; }
+        if (ToolkitApi.Rumble(_rumbleHz) != 0) { ToolkitApi.Release(); Speech.Say("Brillen-Vibration nicht möglich", true); return; }
+        _rumbleOn = true; Speech.Say("Brillen-Vibration an", true); AppLog.Ok($"Brillen-Vibration an ({_rumbleHz} Hz).");
+    }
+
+    public static void StopRumble()
+    {
+        if (!_rumbleOn) return;
+        _rumbleOn = false;
+        ToolkitApi.Rumble(0);
+        ToolkitApi.Release();
+        AppLog.Info("Brillen-Vibration aus.");
     }
 }

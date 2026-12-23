@@ -6,7 +6,7 @@ INSTALLIEREN
     1. Voraussetzungen prüfen (Steam, SteamVR, PlayStation VR2 App, passende Sony-Treiberversion)
     2. SteamVR beenden (nur mit deiner Zustimmung)
     3. Bisherige Treiberdateien sichern
-    4. PSVR2 Toolkit installieren: Eigenbau-Treiber (mit Feinabstimmung) + offizielle Toolkit-/CAPI-Dateien
+    4. PSVR2 Toolkit installieren: Eigenbau-Treiber (mit erweiterten Einstellungen) + offizielle Toolkit-/CAPI-Dateien
     5. App „PSVR2 Master Toolkit“ installieren (bringt ihre .NET-Laufzeit mit – nichts wird heruntergeladen)
     6. Verknüpfungen auf Desktop und im Startmenü
     7. Erste Schritte
@@ -21,7 +21,7 @@ ERSTE SCHRITTE NACH DER INSTALLATION
   1. SteamVR starten, Brille aufsetzen.
   2. App → „Einrichtung“: Raumkalibrierung und Blick-Kalibrierung (je einmalig).
   3. App → „Headset-Test“: prüft die Brille komplett.
-  4. App → „Feinabstimmung“: Zitterfilter, Sticks, Trigger, Finger, Vibration.
+  4. App → „Controller & Vibration“: Zitterfilter, Sticks, Trigger, Finger, Vibration.
   Tastenkürzel (überall, auch im Spiel): Strg+Alt+Z zentrieren, Strg+Alt+↑/↓ Höhe, Strg+Alt+←/→ drehen,
   Strg+Alt+F Zitterfilter, Strg+Alt+V Brillen-Vibration, Strg+Alt+G Blick-Kalibrierung, Strg+Alt+R Raumkalibrierung.
   Die vollständige Liste steht in der App unter „Einrichtung“.

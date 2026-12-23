@@ -611,7 +611,8 @@ private:
         camera_->SetImage(region::Effective(config_));
         UpdateCamera();
         if (!camera_->Fresh()) {  // nie ein altes oder leeres Bild ueber das Spiel legen
-            Why("kein Kamerabild");
+            Why(FourCamerasInUse() ? "kein Kamerabild: das Handtracking nutzt gerade die vier Kameras"
+                                   : "kein Kamerabild");
             return false;
         }
         const XrFovf unionFov = mr::UnionFov(views[0].fov, views[1].fov);
@@ -643,6 +644,22 @@ private:
         }
         return true;
     }
+    // Der Treiber liefert keine BC4-Bilder, solange ein Programm den Vier-Kamera-Modus anfordert (four_cameras.h).
+    static bool FourCamerasInUse() {
+        const HANDLE mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, L"Local\\PSVR2Tools_VierKameras");
+        if (!mapping) return false;
+        bool used = false;
+        if (const void* view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 64)) {
+            uint64_t requestedAt = 0;
+            std::memcpy(&requestedAt, static_cast<const uint8_t*>(view) + 8, sizeof(requestedAt));
+            const uint64_t now = GetTickCount64();
+            used = requestedAt != 0 && requestedAt <= now + 2000 && now < requestedAt + 2000;
+            UnmapViewOfFile(view);
+        }
+        CloseHandle(mapping);
+        return used;
+    }
+
     // Grund fuer "idle" in die Statusdatei und, nur bei Wechsel, ins Protokoll.
     void Why(const char* text) {
         if (reason_ == text) return;

@@ -15,6 +15,7 @@ struct TuningSettings {
   int posePitchDeg = 0;      // toolsPosePitchDeg  -45..45   Neigung der Hand/des Zeigers in Grad (+ = nach oben)
   int stickDeadzone = 0;     // toolsStickDeadzone   0..50   Totzone der Sticks in %
   int stickCurve = 100;      // toolsStickCurve     50..300  Kennlinie (100 = linear, >100 = feiner um die Mitte)
+  int stickMax = 100;        // toolsStickMax       20..100 Hoechsttempo: Ausschlag bei vollem Anschlag (%)
   int triggerStart = 0;      // toolsTriggerStart    0..60   L2/R2: ab hier beginnt der Weg (%)
   int triggerEnd = 100;      // toolsTriggerEnd     40..100  L2/R2: hier ist voll gedrueckt (%)
   int fingerGain = 100;      // toolsFingerGain     25..400  Empfindlichkeit der Finger-Naeherungssensoren (%)
@@ -22,6 +23,12 @@ struct TuningSettings {
 
   bool enhancedHaptics = true; // useEnhancedHaptics  aus = Sonys Original-Vibration
   bool poseLog = false;        // toolsPoseLog        nur waehrend des Controller-Tests: rohe Posen als CSV (siehe App)
+  bool jumpGuard = false;      // toolsJumpGuard      Sprungwaechter (Positionssprung ohne passende Sensorbewegung abfangen)
+  bool dwellClick = false;     // toolsDwellClick           Verweil-Klick am Kopf-Zeiger, wenn die Controller aus sind
+  int dwellSeconds = 5;        // toolsDwellSeconds   2..10
+  bool blinkOn = false;        // toolsBlinkOn              Lidschlag-Aktionen
+  int blink[3] = {1, 4, 2};    // toolsBlink2/3/4           Aktion bei 2/3/4 Lidschlaegen: Bestaetigen, Kontextmenue, SteamVR-Menue (head_click.cpp)
+  int blinkGapMs = 300;        // toolsBlinkGapMs   250..800  so weit duerfen zwei Lidschlaege auseinander liegen
   int hapticTest = 0;          // toolsHapticTest     neuer Wert = beide Controller kurz (0,6 s) vibrieren
   int ledExtra = 1;            // toolsLedExtra      -3..10  LED-Ringe je Phase so viele Teilschritte (~0,105 ms) laenger/kuerzer
   int hapticStrength = 100;  // toolsHapticStrength 0..200  Vibrationsstaerke in %

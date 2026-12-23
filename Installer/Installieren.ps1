@@ -31,7 +31,7 @@ Title 'PSVR2 Master Toolkit  –  Installation'
 Write-Host '  (c) 2026 U.Meder' -ForegroundColor DarkGray
 Write-Host ''
 Write-Host '  Dieses Programm richtet alles fuer die PS VR2 am PC ein:' -ForegroundColor White
-Write-Host '   - App „PSVR2 Master Toolkit“ (Tests, Messung, Feinabstimmung, Zentrieren, Kalibrierung)'
+Write-Host '   - App „PSVR2 Master Toolkit“ (Tests, Messung, erweiterte Einstellungen, Zentrieren, Kalibrierung)'
 Write-Host '   - PSVR2 Toolkit: Eigenbau-Treiber + offizielle Toolkit-/CAPI-Dateien (Eye-Tracking, besseres Tracking)'
 Write-Host '   - Einrichtungsprogramm des Toolkits (Blick-Kalibrierung, Brillensitz)'
 Write-Host '   - Foveated-Modul, Verknuepfungen, Deinstallation'
@@ -114,7 +114,7 @@ if ($doDriver) {
 }
 
 # ------------------------------------------------------------------ 4. Toolkit
-Step 4 'PSVR2 Toolkit installieren' 'Eigenbau-Treiber (mit Feinabstimmung) + offizielle Toolkit-Dateien. Die CAPI bleibt die offizielle – volle Kompatibilitaet.'
+Step 4 'PSVR2 Toolkit installieren' 'Eigenbau-Treiber (mit erweiterten Einstellungen) + offizielle Toolkit-Dateien. Die CAPI bleibt die offizielle – volle Kompatibilitaet.'
 if ($doDriver) {
     try {
         if (IsSony $drv) {
@@ -212,7 +212,7 @@ Write-Host '   2. „PSVR2 Master Toolkit“ oeffnen → Seite „Einrichtung“
 Write-Host '        - „Raumkalibrierung starten“ (Spielbereich, einmalig)'
 Write-Host '        - „Blick-Kalibrierung starten“ (Eye-Tracking, einmalig)'
 Write-Host '   3. Seite „Headset-Test“: prueft die Brille komplett (ca. 4 Minuten).'
-Write-Host '   4. Seite „Feinabstimmung“: Zitterfilter, Sticks, Trigger, Finger, Vibration nach Geschmack.'
+Write-Host '   4. Seite „Controller & Vibration“ (Umschalter „Erweitert“): Zitterfilter, Sticks, Trigger, Finger, Vibration nach Geschmack.'
 Write-Host '   Tastenkuerzel im Spiel: Strg+Alt+Z zentrieren, Strg+Alt+Pfeile Hoehe/Drehung (alle in der App unter „Einrichtung“).'
 if (-not $doDriver) { Write-Host ''; Warn 'Hinweis: Der Toolkit-Treiber wurde nicht installiert (Grund siehe oben). Die App zeigt den Stand unter „System“.' }
 if (-not $Unattended -and -not $PSBoundParameters.ContainsKey('SteamBin')) {

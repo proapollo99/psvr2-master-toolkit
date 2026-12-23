@@ -11,7 +11,7 @@ namespace FramePacer.App.Pages;
 /// <summary>Mixed Reality in VR-Spielen: Kamerabild der Brille an frei gewaehlten Stellen ins Spielbild (OpenXR-Layer aus mr-demo).</summary>
 public sealed class MixedRealityPage : PageBase
 {
-    public override string Title => "Mixed Reality (Versuch)";
+    public override string Title => "Mixed Reality";
     public override string Subtitle => "Echtes Kamerabild an gewählten Stellen ins Spiel einblenden – nur in Spielen, die du freigibst";
     public override string Icon => "";   // Kamera (Segoe Icons), wie die Symbole der anderen Reiter
 
@@ -49,14 +49,16 @@ public sealed class MixedRealityPage : PageBase
     UIElement StateCard()
     {
         var sp = new StackPanel();
-        sp.Children.Add(Ui.Status(Level.Warn, "Experimentell: Die Kameras der PSVR2 liefern für Mixed Reality nicht genug – das ist ein Versuch, kein fertiges Feature."));
+        sp.Children.Add(Ui.Status(Level.Warn, "Experimentell: graues Kamerabild, angenommene Entfernung, keine Verdeckung – das ist ein Versuch, kein fertiges Feature."));
         sp.Children.Add(Ui.Status(MixedReality.Installed ? Level.Ok : Level.Warn, MixedReality.Installed ? $"Layer-Dateien vorhanden: {MixedReality.Bin}" : "Layer noch nicht installiert."));
         sp.Children.Add(Ui.Status(MixedReality.Registered ? Level.Ok : Level.Info, MixedReality.Registered ? "OpenXR-Layer registriert (nur für deinen Benutzer)." : "OpenXR-Layer nicht registriert – in keinem Spiel aktiv."));
+        if (MixedReality.FourCamerasInUse()) sp.Children.Add(Ui.Status(Level.Warn, "Das Handtracking nutzt gerade die vier Kameras: Mixed Reality bekommt so lange kein Bild. Handtracking beenden, dann kommt es nach etwa 2 Sekunden zurück."));
+        if (MixedReality.Installed && !MixedReality.HasCalibration) sp.Children.Add(Ui.Status(Level.Info, "Scharfes Bild noch nicht eingerichtet: SteamVR mit eingeschalteter Brille starten und die App offen lassen. Bis dahin zeigt Mixed Reality das gröbere Bild von SteamVR."));
         var s = MixedReality.ReadStatus();
         if (s == null) sp.Children.Add(Ui.Status(Level.Info, "Kein Spiel mit dem Layer läuft gerade."));
         else sp.Children.Add(Ui.Status(s.State == "active" ? Level.Ok : s.State == "disabled" ? Level.Bad : Level.Info,
             $"{s.App}: {s.State}" + (s.State == "active" ? $" – {Ui.N(s.Fps)} Bilder/s, Layer {Ui.N(s.LayerMs, 2)} ms, {s.Regions} Aussparung(en)" : s.Reason.Length > 0 ? $" ({s.Reason})" : "")));
-        sp.Children.Add(Ui.Status(Level.Info, "Grenzen: nur OpenXR-Spiele; Spiele mit Anti-Cheat (Easy Anti-Cheat, BattlEye) werden nie freigegeben; Kamerabild ist grau und grob."));
+        sp.Children.Add(Ui.Status(Level.Info, "Grenzen: nur OpenXR-Spiele; Spiele mit Anti-Cheat (Easy Anti-Cheat, BattlEye) werden nie freigegeben; Kamerabild ist grau."));
         var btns = new List<UIElement>();
         if (!MixedReality.Registered || MixedReality.CanInstall)
             btns.Add(Ui.Btn(MixedReality.Registered ? "Layer aktualisieren" : "Layer installieren", (_, _) => Do(MixedReality.Install), !MixedReality.Registered,

@@ -2,6 +2,8 @@
 
 #include "driver_host_proxy.h"
 #include "hmd_math.h"
+#include "jump_guard.h"
+#include "stick_math.h"
 #include "utils/driver_settings.h"
 
 #include <windows.h>
@@ -41,10 +43,35 @@ struct PoseFilterState {
   double pos[3]{}, vel[3]{}, angVel[3]{};
   vr::HmdQuaternion_t rot{1, 0, 0, 0};
   double raw[3]{};                 // letzte echte Position
+  JumpGuard guard;
+  Clock::time_point guardT{};
   double dv[3]{}, dw[3]{};         // richtungstreu geglaettete Geschwindigkeiten (Zittern hebt sich auf, echte Bewegung nicht)
 };
 std::mutex g_poseMutex[2];
 std::mutex g_hapticMutex;
+
+// Ausschlag des Beschleunigungssensors (in g ohne Erdbeschleunigung), nach ~0,1 s abklingend: Massstab fuer den Sprungwaechter.
+struct ImuPeak {
+  std::mutex mutex;
+  double peak = 0;
+  Clock::time_point t{};
+} g_imuPeak[2];
+constexpr double kAccelPerG = 5461.0; // Rohwerte je g (Messbereich +-6 g)
+
+void NoteImu(int side, const int16_t (&a)[3]) {
+  const double g = std::sqrt(double(a[0]) * a[0] + double(a[1]) * a[1] + double(a[2]) * a[2]) / kAccelPerG;
+  const auto now = Clock::now();
+  std::lock_guard<std::mutex> lock(g_imuPeak[side].mutex);
+  ImuPeak &p = g_imuPeak[side];
+  p.peak = std::max(std::fabs(g - 1.0), p.peak * std::exp(-std::chrono::duration<double>(now - p.t).count() / 0.1));
+  p.t = now;
+}
+
+double RecentImuPeakG(int side) {
+  std::lock_guard<std::mutex> lock(g_imuPeak[side].mutex);
+  ImuPeak &p = g_imuPeak[side];
+  return p.peak * std::exp(-std::chrono::duration<double>(Clock::now() - p.t).count() / 0.1);
+}
 
 // Legt die Datei in %LOCALAPPDATA%\\PSVR2-Master-Toolkit neu an (die App liest sie nach dem Test).
 bool OpenLog(const char *name, const char *header, FILE **file) {
@@ -113,6 +140,7 @@ TuningSettings ControllerTuning::Settings() {
     s.posePitchDeg = Clamp(DriverSettings::GetInt32("toolsPosePitchDeg", 0), -45, 45);
     s.stickDeadzone = Clamp(DriverSettings::GetInt32("toolsStickDeadzone", 0), 0, 50);
     s.stickCurve = Clamp(DriverSettings::GetInt32("toolsStickCurve", 100), 50, 300);
+    s.stickMax = Clamp(DriverSettings::GetInt32("toolsStickMax", 100), 20, 100);
     s.triggerStart = Clamp(DriverSettings::GetInt32("toolsTriggerStart", 0), 0, 60);
     s.triggerEnd = Clamp(DriverSettings::GetInt32("toolsTriggerEnd", 100), 40, 100);
     if (s.triggerEnd <= s.triggerStart + 10) s.triggerEnd = std::min(100, s.triggerStart + 10);
@@ -124,6 +152,14 @@ TuningSettings ControllerTuning::Settings() {
     s.hapticTest = DriverSettings::GetInt32("toolsHapticTest", 0);
     s.ledExtra = Clamp(DriverSettings::GetInt32("toolsLedExtra", 1), -3, 10); // unter -3 nie: Kameras sehen sonst zu wenig
     s.poseLog = DriverSettings::GetBool("toolsPoseLog", false);
+    s.jumpGuard = DriverSettings::GetBool("toolsJumpGuard", false);
+    s.dwellClick = DriverSettings::GetBool("toolsDwellClick", false);
+    s.dwellSeconds = Clamp(DriverSettings::GetInt32("toolsDwellSeconds", 5), 2, 10);
+    s.blinkOn = DriverSettings::GetBool("toolsBlinkOn", false);
+    s.blink[0] = DriverSettings::GetInt32("toolsBlink2", 1);
+    s.blink[1] = DriverSettings::GetInt32("toolsBlink3", 4);
+    s.blink[2] = DriverSettings::GetInt32("toolsBlink4", 2);
+    s.blinkGapMs = Clamp(DriverSettings::GetInt32("toolsBlinkGapMs", 300), 250, 800);
     g_settings = s;
   }
   return g_settings;
@@ -134,6 +170,7 @@ void ControllerTuning::LogImu(bool isLeft, const int16_t (&accel)[3], const int1
   static FILE *files[2] = {};
   static int rows[2] = {};
   const int side = isLeft ? 0 : 1;
+  NoteImu(side, accel);
   const bool on = Settings().poseLog;
   std::lock_guard<std::mutex> lock(mutex[side]);
   if (!on) {
@@ -172,6 +209,16 @@ vr::DriverPose_t ControllerTuning::FilterPose(int side, const vr::DriverPose_t &
   PoseFilterState &st = g_pose[side];
 
   LogPose(side, s.poseLog, p);
+
+  // Sprungwaechter: wirkt auf die Position (die Aufzeichnung oben bleibt roh)
+  if (s.jumpGuard && p.poseIsValid && p.result == vr::TrackingResult_Running_OK) {
+    const auto gNow = Clock::now();
+    const double gdt = std::chrono::duration<double>(gNow - st.guardT).count();
+    st.guardT = gNow;
+    st.guard.Apply(p.vecPosition, p.vecVelocity, gdt, RecentImuPeakG(side));
+  } else {
+    st.guard.Reset();
+  }
 
   if (s.poseSmoothing <= 0 || !p.poseIsValid || p.result != vr::TrackingResult_Running_OK) {
     st.init = false;
@@ -293,18 +340,6 @@ bool IsController(vr::PropertyContainerHandle_t c) {
   return t == DeviceType::SenseControllerLeft || t == DeviceType::SenseControllerRight;
 }
 
-// Radiale Totzone + Kennlinie auf beide Achsen; liefert den angepassten Wert der gefragten Achse
-float StickAxis(const TuningSettings &s, float x, float y, bool wantX) {
-  double r = std::sqrt(double(x) * x + double(y) * y);
-  if (r < 1e-6) return 0.0f;
-  double dz = s.stickDeadzone / 100.0;
-  double rc = std::min(1.0, r);
-  double m = rc <= dz ? 0.0 : (rc - dz) / (1.0 - dz);
-  m = std::pow(m, s.stickCurve / 100.0);
-  double f = m / r;
-  return float((wantX ? x : y) * f);
-}
-
 } // namespace
 
 DriverInputProxy *DriverInputProxy::Instance() {
@@ -356,10 +391,10 @@ vr::EVRInputError DriverInputProxy::UpdateScalarComponent(vr::VRInputComponentHa
   switch (kind) {
   case Kind::StickX:
   case Kind::StickY:
-    if (s.stickDeadzone > 0 || s.stickCurve != 100) {
+    if (s.stickDeadzone > 0 || s.stickCurve != 100 || s.stickMax != 100) {
       float x, y;
       { std::lock_guard<std::mutex> lock(g_inputMutex); auto &cs = g_containers[c]; x = cs.stickX; y = cs.stickY; }
-      v = StickAxis(s, x, y, kind == Kind::StickX);
+      v = StickAxisValue(s.stickDeadzone, s.stickCurve, s.stickMax, x, y, kind == Kind::StickX);
     }
     break;
   case Kind::Trigger:

@@ -2,6 +2,7 @@
 #include "driver_interface/config_manager.h"
 #include "driver_interface/share_manager.h"
 #include "driver_host_proxy.h"
+#include "head_click.h"
 #include "hmd2_gaze.h"
 #include "hmd_device_camera.h"
 #include "hmd_device_hooks.h"
@@ -27,6 +28,9 @@ vr::EVRInitError sie__psvr2__HmdDevice__ActivateHook(void *thisptr, uint32_t unO
   vr::PropertyContainerHandle_t ulPropertyContainer = vr::VRProperties()->TrackedDeviceToPropertyContainer(unObjectId);
 
   DriverHostProxy::Instance()->SetDevice(DeviceType::HMD, ulPropertyContainer, unObjectId);
+  if (result == vr::VRInitError_None) {
+    HeadClick::Activate(ulPropertyContainer);
+  }
 
   // Sony driver only defines the standard hidden area mesh.
   // OpenVR and OpenXR applications can ask for other types

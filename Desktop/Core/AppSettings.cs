@@ -16,6 +16,9 @@ public sealed class AppSettings
     public bool TestVoice { get; set; } = true;
     public bool TestOverlay { get; set; } = true;
 
+    /// <summary>Menü: auch „Erweiterte Einstellungen“ und „Experimentell“ zeigen.</summary>
+    public bool ShowAdvanced { get; set; } = false;
+
     /// <summary>Spiele-Seite: selbst gewählte Programmdatei je SteamVR-Eintrag (falls nicht automatisch gefunden).</summary>
     public Dictionary<string, string> GameExes { get; set; } = new();
 

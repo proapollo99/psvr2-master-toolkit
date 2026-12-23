@@ -57,7 +57,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         // Erst die Statusabfrage sauber loesen, dann trennen (kein Zugriff auf getrennte Schnittstelle)
-        try { FramePacer.App.Pages.TuningPage.StopRumble(); } catch { }   // Brillen-Vibration nie anlassen
+        try { FramePacer.App.Pages.SteamVrPage.StopRumble(); } catch { }   // Brillen-Vibration nie anlassen
         try { DeviceMonitor.Release(); } catch { }
         try { VrLink.Shutdown(); } catch { }
         base.OnExit(e);

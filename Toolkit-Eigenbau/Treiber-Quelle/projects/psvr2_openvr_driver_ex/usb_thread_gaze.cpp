@@ -1,6 +1,7 @@
 #include "driver_hooks/hmd_device_hooks.h"
 #include "driver_interface/caesar_manager.h"
 #include "custom_share_manager.h"
+#include "head_click.h"
 #include "usb_thread_gaze.h"
 
 #include <openvr_driver.h>
@@ -68,6 +69,9 @@ int CaesarUsbThreadGaze::PollAndProcess() {
 
   if (state.magic[0] == GAZE_MAGIC_0 && state.magic[1] == GAZE_MAGIC_1_STATE) {
     HmdDeviceHooks::UpdateGaze(&state, sizeof(hmd2_gaze_status_t));
+    const auto &l = state.wearable.left;
+    const auto &r = state.wearable.right;
+    HeadClick::OnGaze(l.is_blink_valid && l.blink && r.is_blink_valid && r.blink); // nur beide Augen (kein Zwinkern)
     CustomShareManager *pShareManager = CustomShareManager::getSingleton();
     pShareManager->setGazeStatus(&state);
   }

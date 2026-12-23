@@ -192,8 +192,10 @@ Leistungsanzeige von SteamVR). Rauschfilter und Schärfe kosten die meiste GPU-Z
 
 - Der eigene Passthrough nimmt eine einheitliche Entfernung an (`camera_distance`). Zum Herumlaufen die
   Room-View der PSVR2 verwenden.
-- Das Kamerabild der PSVR2 ist schwarzweiß und in der entzerrten Fassung grob; die Bildverbesserung kann
-  keine Details erzeugen, die die Kamera nicht liefert.
+- Das Kamerabild der PSVR2 ist schwarzweiß; die Bildverbesserung kann keine Details erzeugen, die die Kamera
+  nicht liefert. Scharf ist es nur mit `mr_camera.ini` (schreibt die App aus dem SteamVR-Protokoll): dann wird
+  das Rohbild selbst entzerrt, sonst das gröbere Bild von SteamVR verwendet.
+- Solange ein Programm die vier Kameras anfordert (Handtracking), kommt kein Kamerabild.
 - `invert` gibt es nur für Fenster, Ellipse und eigene Form; Aussparungen drehen sich nur um die Hochachse.
 - Nach „Recenter“ oder neuem Room-Setup können Anker und Quader/Kugeln verschoben sein.
 - Menü und Greifen brauchen das Touch-Profil (PSVR2 Sense unter SteamVR liefert es).
@@ -233,7 +235,7 @@ arbeitet nicht, wenn Easy Anti-Cheat oder BattlEye erkannt werden, und nicht inn
 Grenzen:
 
 - Nur OpenXR-Spiele mit D3D11 oder D3D12. Vulkan, OpenGL und OpenVR-Spiele laufen unverändert durch.
-- Das Kamerabild ist grau und grob, die Entfernung eine Annahme (`camera_distance`).
+- Das Kamerabild ist grau, die Entfernung eine Annahme (`camera_distance`).
 - Das Kamerabild liegt immer über dem Spielbild; ein Spielobjekt, das näher ist als die Aussparung, verdeckt sie nicht
   (Tiefenvergleich ist nicht umgesetzt).
 - Spiele mit eigenem Passthrough: dessen Bild und unseres liegen übereinander. In der INI `enabled = false` setzen.

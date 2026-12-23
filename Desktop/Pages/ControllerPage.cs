@@ -191,7 +191,11 @@ public sealed class ControllerPage : PageBase
             findings.AddRange(s.Findings.Select(f => (name, f)));
         }
         sp.Children.Add(tiles);
-        if (findings.Count == 0) sp.Children.Add(Ui.Status(Level.Ok, "Keine Sprünge in der App gemessen – nichts zu vergleichen."));
+        bool guard = false;
+        try { guard = VrConfig.Bool(VrConfig.Section(VrConfig.Read(), "playstation_vr2_ex"), "toolsJumpGuard") ?? false; } catch { }
+        if (guard) sp.Children.Add(Ui.Status(Level.Info, "Der Sprungwaechter war an: Die App misst nach dem Filter, die Aufzeichnung zeigt die Rohdaten davor. Gefilterte Sprünge tauchen in der App also nicht mehr auf."));
+        if (_pose.Values.All(s => s.Samples == 0)) { }
+        else if (findings.Count == 0) sp.Children.Add(Ui.Status(Level.Ok, "Keine Sprünge in der App gemessen – nichts zu vergleichen."));
         else
         {
             int cam = findings.Count(x => x.f.Cause == PoseLog.Cause.CameraError), real = findings.Count(x => x.f.Cause == PoseLog.Cause.RealMotion);

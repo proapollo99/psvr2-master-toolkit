@@ -17,19 +17,26 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // Version aus dem Programm selbst (csproj <Version>), nie von Hand
+        TitleText.Text = Title = $"PSVR2 Master Toolkit  V{typeof(MainWindow).Assembly.GetName().Version.ToString(3)}";
         Instance = this;
         // Menue nach Zweck gegliedert: erst einstellen, dann pruefen/messen, zuletzt verwalten
         var groups = new (string Group, PageBase[] Pages)[]
         {
-            ("Start",            new PageBase[] { new OverviewPage() }),
-            ("Einstellen",       new PageBase[] { new SteamVrPage(), new GamesPage(), new SetupPage(), new TuningPage(), new FoveatedPage(), new MixedRealityPage(), new SystemPage() }),
-            ("Prüfen & Messen",  new PageBase[] { new AllInOnePage(), new MeasurePage(), new HeadsetTestPage(), new ControllerPage() }),
-            ("Verwalten",        new PageBase[] { new BackupsPage(), new LogPage() }),
+            ("Start",                    new PageBase[] { new OverviewPage(), new SetupPage(), new SystemPage() }),
+            ("Einstellen",               new PageBase[] { new SteamVrPage(), new GamesPage() }),
+            ("Erweiterte Einstellungen", new PageBase[] { new TuningPage(), new EyePage(), new FoveatedPage() }),
+            ("Prüfen & Messen",          new PageBase[] { new AllInOnePage(), new HeadsetTestPage(), new ControllerPage(), new MeasurePage() }),
+            ("Experimentell",            new PageBase[] { new MixedRealityPage(), new HandPage() }),
+            ("Verwalten",                new PageBase[] { new BackupsPage(), new LogPage() }),
         };
         _nav = groups.SelectMany(g => g.Pages.Select(p => new NavEntry(g.Group, p.Icon, p.Title, p))).ToList();
         var view = new System.Windows.Data.ListCollectionView(_nav);
         view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(NavEntry.Group)));
+        view.Filter = o => NavVisible(((NavEntry)o).Group, _advanced);
+        _view = view;
         Nav.ItemsSource = view;
+        SetAdvanced(AppSettings.Current.ShowAdvanced, false);
         _logHandler = e => { if (_closing) return; LastMsg.Text = $"{e.TimeText}  {e.Text}"; LastDot.Fill = Ui.LevelBrush(e.Level); };
         AppLog.Added += _logHandler;
         _timer.Tick += (_, _) => UpdateVrState();
@@ -280,8 +287,33 @@ public partial class MainWindow : Window
 
     public void Go<T>() where T : PageBase
     {
-        var i = _nav.FindIndex(n => n.Page is T);
-        if (i >= 0) Nav.SelectedIndex = i;
+        var e = _nav.FirstOrDefault(n => n.Page is T);
+        if (e != null) Show(e);
+    }
+
+    // Umschalter „Standard / Erweitert“: blendet nur Reiter aus, alle Einstellungen wirken weiter
+    bool _advanced;
+    System.Windows.Data.ListCollectionView _view;
+
+    public static bool NavVisible(string group, bool advanced) => advanced || group is not ("Erweiterte Einstellungen" or "Experimentell");
+
+    /// <summary>Reiter anzeigen; liegt er im ausgeblendeten Bereich, wird auf „Erweitert“ umgeschaltet.</summary>
+    void Show(NavEntry e)
+    {
+        if (!NavVisible(e.Group, _advanced)) SetAdvanced(true, true);
+        Nav.SelectedItem = e;
+    }
+
+    void SetAdvanced(bool on, bool save)
+    {
+        var current = Nav.SelectedItem as NavEntry;
+        _advanced = on;
+        _view.Refresh();
+        if (current != null) Nav.SelectedItem = NavVisible(current.Group, on) ? current : _nav[0];
+        var seg = Ui.Segments("modus", new (string, object)[] { ("Standard", false), ("Erweitert", true) }, on, v => SetAdvanced((bool)v, true));
+        seg.HorizontalAlignment = HorizontalAlignment.Center;
+        ModeRow.Content = seg;
+        if (save) { AppSettings.Current.ShowAdvanced = on; AppSettings.Current.Save(); }
     }
 
     public T Page<T>() where T : PageBase => (T)_nav.First(n => n.Page is T).Page;
@@ -305,6 +337,7 @@ public partial class MainWindow : Window
     void ShowDevices(DeviceSnapshot s)
     {
         _dev = s;
+        HeadDot.Update(s);
         _hmd.Update(s.Hmd); _left.Update(s.Left); _right.Update(s.Right);
         UpdateTrayText();
     }
@@ -378,7 +411,7 @@ public partial class MainWindow : Window
         Hotkeys.Define(false, 0x47, "Strg+Alt+G", "Blick-Kalibrierung starten (Toolkit)", () => Dispatcher.BeginInvoke(() => { if (SetupPage.Start(SetupPage.UnitySetupExe, false)) Speech.Say("Blick-Kalibrierung startet", true); }));
         Hotkeys.Define(false, 0x46, "Strg+Alt+F", "Zitterfilter umschalten (aus → leicht → mittel → stark → sehr stark)", () => Bgv(TuningPage.CycleSmoothing));
         Hotkeys.Define(false, 0x4B, "Strg+Alt+K", "Fingerbewegung an/aus", () => Bgv(TuningPage.ToggleFingers));
-        Hotkeys.Define(false, 0x56, "Strg+Alt+V", "Vibration der Brille an/aus", () => Bgv(TuningPage.ToggleRumble));
+        Hotkeys.Define(false, 0x56, "Strg+Alt+V", "Vibration der Brille an/aus", () => Bgv(SteamVrPage.ToggleRumble));
         Hotkeys.Define(false, 0x48, "Strg+Alt+H", "Headset-Test öffnen", () => Dispatcher.BeginInvoke(() => { FromTray(); Activate(); Go<HeadsetTestPage>(); }));
         Hotkeys.Define(false, 0x54, "Strg+Alt+T", "Gesamttest öffnen", () => Dispatcher.BeginInvoke(() => { FromTray(); Activate(); Go<AllInOnePage>(); }));
         Hotkeys.Define(false, 0x4D, "Strg+Alt+M", "Messung & Optimal öffnen", () => Dispatcher.BeginInvoke(() => { FromTray(); Activate(); Go<MeasurePage>(); }));
@@ -447,11 +480,12 @@ public partial class MainWindow : Window
     /// <summary>Selbsttest: jede Seite aufrufen, als PNG speichern, Fehler in selftest.txt. Aufruf: PSVR2-Master-Toolkit.exe --selftest Ordner</summary>
     public async Task SelfTest(string dir)
     {
+        SetAdvanced(true, false);   // alle Seiten pruefen, ohne die gemerkte Wahl zu aendern
         System.IO.Directory.CreateDirectory(dir);
         var report = new List<string>();
         for (int i = 0; i < _nav.Count; i++)
         {
-            Nav.SelectedIndex = i;
+            Show(_nav[i]);
             await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
             await Task.Delay(400);
             _nav[i].Page.Refresh();   // zweiter Aufbau wie nach einer Aktion (findet Eltern-Konflikte)
@@ -504,6 +538,7 @@ public partial class MainWindow : Window
         if (_closing) return;
         if (AppSettings.Current.ToolkitGuardAuto) CheckToolkit();
         if (AppSettings.Current.MrAutoAllow && SteamVr.Running) _ = Task.Run(() => { try { MixedReality.AutoAllow(); } catch { } });
+        if (SteamVr.Running && MixedReality.Registered && !MixedReality.HasCalibration) _ = Task.Run(() => { try { MixedReality.UpdateCalibration(); } catch { } });
         bool run = SteamVr.Running, broken = run && SteamVr.NamespaceBroken;
         VrDot.Fill = Ui.B(broken ? "Bad" : run ? "Ok" : "Muted");
         VrState.Text = broken ? "SteamVR hängt" : run ? "SteamVR läuft" : "SteamVR beendet";

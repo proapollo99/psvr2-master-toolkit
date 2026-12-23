@@ -115,8 +115,8 @@ public sealed class SetupPage : PageBase
             bool taken = Hotkeys.Failed.Contains(hk.Keys);
             keys.Children.Add(Ui.Status(taken ? Level.Warn : Level.Info, $"{hk.Keys}  –  {hk.What}" + (taken ? "  (von anderem Programm belegt)" : "")));
         }
-        Add(Ui.Card("Tastenkürzel", keys, "Funktionieren überall, auch mitten im Spiel. Jede Aktion wird angesagt."));
         Add(Ui.Card("Kalibrierung", k, "Hierfür werden die vorhandenen, offiziellen Programme genutzt – sie kalibrieren mit den Original-Abläufen."));
+        Add(Ui.Card("Tastenkürzel", keys, "Funktionieren überall, auch mitten im Spiel. Jede Aktion wird angesagt."));
     }
 
     Button Btn(string text, Func<bool> action) => Ui.Btn(text, async (b, _) => await Ui.Guard(async () => { Report(await Task.Run(action)); }, b as Button));
@@ -161,7 +161,7 @@ public sealed class SetupPage : PageBase
                     for (uint i = 1; i < FramePacer.OpenVR.MaxDevices; i++)
                     {
                         var p = poses[i];
-                        if (p.PoseIsValid == 0 || FramePacer.OpenVR.DeviceClass(i) != FramePacer.OpenVR.ClassController) continue;
+                        if (p.PoseIsValid == 0 || !FramePacer.OpenVR.IsRealController(i)) continue;
                         if (best == null || p.Y < best.Value.y) best = (p.X, p.Y, p.Z);
                     }
                     if (best is { } b && b.y < 0.4)

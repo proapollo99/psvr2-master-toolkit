@@ -2,6 +2,55 @@
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
 
+## [2.11.0] – 2026-12-23
+### Geändert
+- Geschlossene Augen zählen wieder als genau ein Lidschlag, egal wie lange (Regel „ab 0,33 s doppelt“ entfernt).
+- Ein kurzes Öffnen ab etwa 16 ms trennt zwei Lidschläge (vorher 20 ms).
+
+## [2.10.0] – 2026-12-23
+
+- Mixed Reality (weiter „Experimentell“): deutlich schärferes Kamerabild, weil das Rohbild der unteren Kameras selbst entzerrt wird. Die Durchsicht bleibt an. Nach dem Update unter Mixed Reality „Layer aktualisieren“ drücken.
+- Nutzt das Handtracking die vier Kameras, sagt die Seite das, statt nur „kein Kamerabild“ zu melden.
+
+## [2.9.0] – 2026-12-23
+
+- Umschalter „Standard / Erweitert" unten im Menü: „Erweiterte Einstellungen" und „Experimentell" nur bei „Erweitert".
+- Menü: „System" steht unter „Start", die Seite „Erweiterte Einstellungen" heißt „Controller & Vibration".
+- Spiele: Einträge lassen sich aus der Liste entfernen (nichts auf der Festplatte wird geändert).
+- Foveated Rendering: „Entfernen" trägt den Eintrag auch aus, wenn Spiel oder Original fehlen.
+- Einrichtung: Tastenkürzel stehen unten. Testen-Knopf der Vibration hat normale Größe.
+
+## [2.8.0] – 2026-12-23
+### Hinzugefügt
+- Blick & Lidschlag pro Spiel freigeben (Reiter „Spiele“). Ohne Freigabe bleibt im Spiel nur 4× blinzeln (SteamVR-Menü); mit echten Controllern ruht alles. Dafür muss die App laufen.
+- Schnelles Blinzeln: Ein Schließen ab 0,33 s zählt als zwei Lidschläge (der Sensor sieht das Auge dazwischen nicht offen).
+- Ladekreis um den Blickpunkt: füllt sich während der Verweilzeit, auch im SteamVR-Menü.
+- Virtueller Controller am Kopf (nur mit eingeschalteter Blick-Option und ohne andere Controller): Bestätigen und Kontextmenü kommen als Trigger bzw. Grifftaste auch in Apps an.
+### Geändert
+- Standardbelegung: 2× blinzeln = Bestätigen (Trigger / linke Maustaste), 3× = Kontextmenü (Griff / rechte Maustaste), 4× = SteamVR-Menü. Belegungen heißen jetzt nach ihrer Wirkung.
+
+## [2.7.0] – 2026-12-23
+
+- Sticks: neuer Regler „Höchsttempo" (20–100 %, Standard 100 %); braucht den neuen Eigenbau-Treiber.
+- Menü neu gegliedert: Seite „Feinabstimmung" heißt „Erweiterte Einstellungen", „Blick & Lidschlag" ist eine eigene Seite, Brillen-Vibration steht bei „SteamVR & Brille", „Einrichtung" steht unter „Start", Reiter in der Reihenfolge Einrichten, Einstellen, Prüfen, Erweitert, neuer Bereich „Experimentell" (Mixed Reality, Hand & Finger als Platzhalter).
+- Versionsnummer steht oben in der Titelzeile.
+### Behoben
+- Punkt ohne Controller: Im SteamVR-Menü nur noch der Punkt von SteamVR (unserer lag dort hinter dem Menü).
+- Verweil-Klick und Lidschlag wirken ohne SteamVR-Neustart nach dem Einschalten.
+
+## [2.6.0] – 2026-12-23
+
+### Hinzugefügt
+- Sind die Controller aus und eine der beiden Funktionen an, bleibt ein Punkt in der Blickmitte sichtbar, auch in Spielen (die App muss laufen).
+- Verweil-Klick (Feinabstimmung, Standard aus): Sind die Controller aus, klickt der Kopf-Zeiger nach einstellbarer Ruhezeit (Standard 5 s).
+- Lidschlag-Befehle (Standard aus), vorbelegt und änderbar: 2× = Klick am Kopf-Zeiger, 3× = SteamVR-Menü, 4× = Zentrieren; auch Tasten wählbar.
+
+## [2.5.0] – 2026-12-23
+### Hinzugefügt
+- Sprungwächter (Feinabstimmung, Standard aus): fängt Positionssprünge der Kamera-Ortung ab, wenn der Beschleunigungssensor ruhig bleibt; echte Bewegung läuft unverändert durch, die Hand gleicht sich nach 0,1–0,5 s weich an.
+### Geändert
+- Controller-Test: Sprünge zählen ab 8 cm (vorher 12 cm), wie die Aufzeichnung im Treiber; ohne Aufzeichnung steht nicht mehr „Keine Sprünge“.
+
 ## [2.4.0] – 2026-12-23
 ### Hinzugefügt
 - Treiber: Live-Bilder aller vier Headset-Kameras (640×640, 60 Bilder/s, vom Headset entzerrt), nur an, solange ein Programm sie anfordert; Python-Leser `HandTracking/kamera4.py`.

@@ -57,6 +57,7 @@ public static class Ui
         g.RowDefinitions.Add(new RowDefinition()); g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var l = new TextBlock { Text = label, Style = S("Label") };
         g.Children.Add(l);
+        if (control is Button single) single.HorizontalAlignment = HorizontalAlignment.Left;   // Knopf nicht auf Spaltenbreite ziehen
         Grid.SetColumn((UIElement)control, 1); g.Children.Add(control);
         if (hint != null)
         {

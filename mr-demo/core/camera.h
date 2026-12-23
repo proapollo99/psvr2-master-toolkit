@@ -11,6 +11,7 @@
 #include <openvr.h>
 #pragma warning(pop)
 
+#include "calibration.h"
 #include "region_config.h"
 
 #include <algorithm>
@@ -20,6 +21,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <vector>
 
 namespace camera {
@@ -86,9 +89,10 @@ cbuffer Camera : register(b0) {
     float4 detail;    // Schaerfe, Rauschfilter, invertieren, glaetten
     float4 tint;      // Farbe, aktiv
     float4 crop;      // 1/Zoom, Versatz x/y
-    float4 extra;     // Hochskalieren (0 bilinear/glaetten, 1 scharf, 2 kantengefuehrt)
+    float4 extra;     // Hochskalieren (0 bilinear/glaetten, 1 scharf, 2 kantengefuehrt), Rohbild entzerren (0/1)
 };
 Texture2D cameraImage : register(t0);
+Texture2D<float2> rawLut : register(t1);  // entzerrte Position -> Position im Rohbild (calibration.h)
 SamplerState linearClamp : register(s0);
 
 float4 VSMain(uint id : SV_VertexID) : SV_POSITION {
@@ -242,6 +246,11 @@ float4 PSMain(float4 pos : SV_POSITION) : SV_TARGET {
     float2 uv = float2(intr.z + intr.x * q.x / -q.z, intr.w - intr.y * q.y / -q.z);
     uv = intr.zw + (uv - intr.zw) * crop.x + crop.yz;
     if (any(uv < 0) || any(uv > 1)) return float4(0, 0, 0, 1);
+    if (extra.y > 0.5) {
+        float2 l = float2((clamp(uv.x, 0.5 / 512, 1 - 0.5 / 512) + opt.y) * 0.5, uv.y);
+        uv = rawLut.SampleLevel(linearClamp, l, 0) * 2 - 0.5;
+        if (any(uv < 0) || any(uv > 1)) return float4(0, 0, 0, 1);
+    }
     if (opt.z > 0.5) uv.y = 1 - uv.y;
     return float4(opt.w > 0.5 ? Enhance(uv) : Fetch(uv), 1);
 }
@@ -366,8 +375,9 @@ public:
         if (cam_->HasCamera(kHmd, &has) != vr::VRTrackedCameraError_None || !has) {
             return Reason("keine Kamera (Room View in SteamVR aktivieren)");
         }
+        raw_ = LoadCalibration();
         uint32_t width = 0, height = 0, bytes = 0;
-        if (cam_->GetCameraFrameSize(kHmd, kType, &width, &height, &bytes) != vr::VRTrackedCameraError_None) {
+        if (cam_->GetCameraFrameSize(kHmd, FrameType(), &width, &height, &bytes) != vr::VRTrackedCameraError_None) {
             return Reason("Bildgroesse nicht abrufbar");
         }
         vr::ETrackedPropertyError pe = vr::TrackedProp_Success;
@@ -395,14 +405,25 @@ public:
             eyes_[e] = {toHead[e], system->GetEyeToHeadTransform(e == 0 ? vr::Eye_Left : vr::Eye_Right),
                         focal.v[0] / w, focal.v[1] / h, center.v[0] / w, center.v[1] / h};
         }
+        if (raw_) {
+            if (width != 2 * static_cast<uint32_t>(kRawSize) || height != static_cast<uint32_t>(kRawSize)) return Reason("unerwartete Groesse des Rohbilds");
+            UseCalibration(calibration_);
+        }
         if (!CreateImage(device, width, height)) return Reason("Kameratextur nicht anlegbar");
         pixels_.resize(bytes);
         if (cam_->AcquireVideoStreamingService(kHmd, &stream_) != vr::VRTrackedCameraError_None) {
             stream_ = INVALID_TRACKED_CAMERA_HANDLE;
             return Reason("Kamerastrom nicht verfuegbar");
         }
-        Report("Eigener Passthrough aktiv: Kamera %ux%u.", width, height);
+        Report("Eigener Passthrough aktiv: Kamera %ux%u, %s.", width, height,
+               raw_ ? "Rohbild selbst entzerrt" : "Bild von SteamVR entzerrt (mr_camera.ini fehlt)");
         return true;
+    }
+
+    // Nach SetEye und vor CreateImage: ab dann erwartet Draw das rohe Kamerabild.
+    void UseCalibration(const Calibration (&k)[2]) {
+        const float eyes[2][4] = {{eyes_[0].fx, eyes_[0].fy, eyes_[0].cx, eyes_[0].cy}, {eyes_[1].fx, eyes_[1].fy, eyes_[1].cx, eyes_[1].cy}};
+        lut_ = BuildLut(k, eyes);
     }
 
     bool CreatePipeline(ID3D11Device* device) {
@@ -453,6 +474,7 @@ public:
         image_.Reset();
         imageView_.Reset();
         latest_ = -1;
+        if (!CreateLut(device)) return false;
         if (FAILED(device->CreateTexture2D(&td, nullptr, &image_)) ||
             FAILED(device->CreateShaderResourceView(image_.Get(), nullptr, &imageView_))) {
             return false;
@@ -493,6 +515,7 @@ public:
         latest_ = -1;
         image_.Reset();
         imageView_.Reset();
+        lutView_.Reset();
         vs_.Reset();
         ps_.Reset();
         constants_.Reset();
@@ -532,11 +555,11 @@ public:
     void Update(ID3D11DeviceContext* context) {
         if (stream_ == INVALID_TRACKED_CAMERA_HANDLE || !image_) return;
         vr::CameraVideoStreamFrameHeader_t header{};
-        if (cam_->GetVideoStreamFrameBuffer(stream_, kType, nullptr, 0, &header, sizeof(header)) ==
+        if (cam_->GetVideoStreamFrameBuffer(stream_, FrameType(), nullptr, 0, &header, sizeof(header)) ==
                 vr::VRTrackedCameraError_None &&
             IsNewFrame(header.nFrameSequence) &&
             // shortcut: Kopie ueber den Hauptspeicher; geteilte GPU-Textur, falls Frames ausfallen.
-            cam_->GetVideoStreamFrameBuffer(stream_, kType, pixels_.data(), static_cast<uint32_t>(pixels_.size()),
+            cam_->GetVideoStreamFrameBuffer(stream_, FrameType(), pixels_.data(), static_cast<uint32_t>(pixels_.size()),
                                             &header, sizeof(header)) == vr::VRTrackedCameraError_None) {
             if (!haveImage_) Report("Erstes Kamerabild empfangen.");
             Upload(context, pixels_.data());
@@ -634,6 +657,7 @@ public:
         k.crop[0] = 1.0f / std::max(i.zoom, 0.01f);
         k.crop[1] = i.offsetX;
         k.crop[2] = i.offsetY;
+        k.extra[1] = lutView_ ? 1.0f : 0.0f;
         context->UpdateSubresource(constants_.Get(), 0, nullptr, &k, 0, 0);
         context->IASetInputLayout(nullptr);
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -643,17 +667,47 @@ public:
         ID3D11ShaderResourceView* source_view = enhanced_       ? enhancedView_.Get()
                                                 : latest_ >= 0 ? historyView_[latest_].Get()
                                                                : imageView_.Get();
-        context->PSSetShaderResources(0, 1, &source_view);
+        ID3D11ShaderResourceView* views[2] = {source_view, lutView_.Get()};
+        context->PSSetShaderResources(0, 2, views);
         context->PSSetSamplers(0, 1, sampler_.GetAddressOf());
         context->OMSetBlendState(s.overlay ? overlay_.Get() : under_.Get(), nullptr, 0xFFFFFFFF);
         context->Draw(3, 0);
-        ID3D11ShaderResourceView* none = nullptr;
-        context->PSSetShaderResources(0, 1, &none);
+        ID3D11ShaderResourceView* none[2] = {nullptr, nullptr};
+        context->PSSetShaderResources(0, 2, none);
     }
 
 private:
     static constexpr vr::TrackedDeviceIndex_t kHmd = vr::k_unTrackedDeviceIndex_Hmd;
     static constexpr vr::EVRTrackedCameraFrameType kType = vr::VRTrackedCameraFrameType_Undistorted;
+
+    // Rohbild nur mit Kalibrierung; sonst wie bisher das von SteamVR entzerrte. Brennweiten immer vom entzerrten.
+    vr::EVRTrackedCameraFrameType FrameType() const { return raw_ ? vr::VRTrackedCameraFrameType_Distorted : kType; }
+
+    bool LoadCalibration() {
+        std::filesystem::path path = region::SharedPath();
+        if (path.empty()) return false;
+        std::ifstream file(path.parent_path() / L"mr_camera.ini", std::ios::binary);
+        if (!file) return false;
+        std::string text;
+        for (char c; text.size() < 8192 && file.get(c);) text += c;
+        return ParseCalibration(text, calibration_);
+    }
+
+    bool CreateLut(ID3D11Device* device) {
+        lutView_.Reset();
+        if (lut_.empty()) return true;
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = 2 * kLutSize;
+        td.Height = kLutSize;
+        td.MipLevels = td.ArraySize = td.SampleDesc.Count = 1;
+        td.Format = DXGI_FORMAT_R16G16_UNORM;
+        td.Usage = D3D11_USAGE_IMMUTABLE;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        const D3D11_SUBRESOURCE_DATA data{lut_.data(), 2 * kLutSize * 4, 0};
+        ComPtr<ID3D11Texture2D> texture;
+        return SUCCEEDED(device->CreateTexture2D(&td, &data, &texture)) &&
+               SUCCEEDED(device->CreateShaderResourceView(texture.Get(), nullptr, &lutView_));
+    }
 
     // Kein Schritt aktiv: Filterreste verwerfen, das Rohbild wird gezeigt.
     void Idle() {
@@ -728,6 +782,10 @@ private:
     vr::IVRTrackedCamera* cam_ = nullptr;
     vr::TrackedCameraHandle_t stream_ = INVALID_TRACKED_CAMERA_HANDLE;
     Eye eyes_[2];
+    bool raw_ = false;
+    Calibration calibration_[2];
+    std::vector<uint16_t> lut_;
+    ComPtr<ID3D11ShaderResourceView> lutView_;
     Rigid sinceCapture_ = IdentityRigid();
     vr::TrackedDevicePose_t capture_{};
     std::vector<uint8_t> pixels_;

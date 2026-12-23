@@ -58,7 +58,7 @@ public sealed class ControllerCheck
     public event Action<CtlEvent> EventFound;
 
     const int PropModel = 1001, PropSerial = 1002, PropCharging = 1011, PropBattery = 1012;
-    const double MinOutageMs = 15, FreezeMs = 60, JumpMeters = 0.12;
+    const double MinOutageMs = 15, FreezeMs = 60, JumpMeters = 0.08;
 
     [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
     [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint ms);
@@ -259,7 +259,7 @@ public sealed class ControllerCheck
     {
         for (uint i = 0; i < OpenVR.MaxDevices; i++)
         {
-            if (OpenVR.DeviceClass(i) != OpenVR.ClassController) continue;
+            if (!OpenVR.IsRealController(i)) continue;
             if (ctl.ContainsKey(i)) continue;
             int role = OpenVR.ControllerRole(i);
             var model = OpenVR.PropString(i, PropModel);

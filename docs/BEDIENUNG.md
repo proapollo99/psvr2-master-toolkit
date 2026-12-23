@@ -7,7 +7,7 @@
 1. SteamVR starten, Brille aufsetzen.
 2. **Einrichtung**: Raumkalibrierung und Blick-Kalibrierung (je einmalig).
 3. **Headset-Test**: prüft die Brille komplett – oder **Gesamttest** für alle Prüfungen auf einen Knopf.
-4. **Feinabstimmung**: Zitterfilter, Sticks, Trigger, Finger, Vibration.
+4. **Controller & Vibration**: Zitterfilter, Sticks, Trigger, Finger, Vibration.
 
 ## Seiten
 
@@ -30,9 +30,9 @@
 
   ![Einrichtung](screenshots/04-einrichtung.png)
 
-- **Feinabstimmung** – Controller-Empfindlichkeit, Handzittern, Finger, Vibration. Regler wirken erst nach **Übernehmen**.
+- **Controller & Vibration** – Sticks (mit Höchsttempo), Handzittern, Trigger, Fingersensoren, Vibration. Regler wirken erst nach **Übernehmen**.
 
-  ![Feinabstimmung](screenshots/05-feinabstimmung.png)
+  ![Controller & Vibration](screenshots/05-feinabstimmung.png)
 
 - **Foveated Rendering** – nur dort scharf rendern, wo man hinschaut (Eye-Tracking + Variable Rate Shading). Spiele einzeln freigeben.
 

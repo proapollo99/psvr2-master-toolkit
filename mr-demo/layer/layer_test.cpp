@@ -8,10 +8,18 @@
 namespace mrlayer {
 bool g_cameraDelivers = true;
 
+// Kalibrierung einer PSVR2: die Bildpruefungen laufen damit ueber den Weg "Rohbild selbst entzerren".
+const char* const kTestCalibration =
+    "cam0 = 381.30273 381.30273 506.32147 503.56845 4.409711089047186 8.948756610512019 -5.0099966760390555e-06 1.349996716484567e-07 3.6617496287948046 4.7177608873978 10.2603174080101 6.12428408249688 0 0 0 0 -0.0045441781501704215 0.0033254215831994157 0.3274524036880705 0.005760754893378123 9.295527489505022e-06 0.968746492618921 0.0365850259937588 0.000226867275250276\n"
+    "cam1 = 383.4023 383.4023 505.1247 508.40475 4.409030574763504 8.951520168238744 4.388422773227458e-06 -2.639925500230021e-06 3.668772301900945 4.7177608873978 10.2603174080101 6.12428408249688 0 0 0 0 0.0026020629896058205 -0.0002458503064302943 0.3281178234866558 0.0057850192560116925 9.132493640958058e-06 0.968746492618921 0.0365850259937588 0.000226867275250276\n";
+
 bool Layer::StartCamera() {
-    if (!camera_->CreatePipeline(device_.Get()) || !camera_->CreateImage(device_.Get(), 512, 256)) return false;
+    camera::Calibration k[2];
+    if (!camera::ParseCalibration(kTestCalibration, k)) return false;
     camera_->SetEye(0, {});
     camera_->SetEye(1, {});
+    camera_->UseCalibration(k);
+    if (!camera_->CreatePipeline(device_.Get()) || !camera_->CreateImage(device_.Get(), 512, 256)) return false;
     return true;
 }
 
@@ -281,6 +289,29 @@ int main() {
         mrlayer::State().nextConfigCheck = {};
     };
     configure(window);
+
+    {
+        camera::Calibration k[2];
+        check("Kalibrierung wird gelesen", camera::ParseCalibration(mrlayer::kTestCalibration, k));
+        check("Kalibrierung mit nur einer Kamera abgelehnt", !camera::ParseCalibration("cam0 = 1 2 3", k) && !camera::ParseCalibration("", k));
+        const double soll[4][4] = {{0, 0, 0.497099875, 0.493932796}, {0.5, -0.3, 0.667915794, 0.391444706},
+                                   {-1.5, 1.0, 0.158927932, 0.719370727}, {3.0, 0.5, 0.967315887, 0.572292231}};
+        camera::ParseCalibration(mrlayer::kTestCalibration, k);
+        bool gleich = true;
+        for (const auto& s : soll) {
+            double u = 0, v = 0;
+            gleich = gleich && camera::RawFromRay(k[0], s[0], s[1], u, v) && std::fabs(u - s[2]) < 1e-6 && std::fabs(v - s[3]) < 1e-6;
+        }
+        check("Entzerrung stimmt mit dem Handtracking ueberein", gleich);
+        double u = 0, v = 0;
+        check("Strahl ausserhalb wird abgelehnt", !camera::RawFromRay(k[0], 4.0, 0.0, u, v));
+        const float eyes[2][4] = {{0.5f, 0.5f, 0.5f, 0.5f}, {0.5f, 0.5f, 0.5f, 0.5f}};
+        const auto lut = camera::BuildLut(k, eyes);
+        const size_t mitte = (static_cast<size_t>(256) * 1024 + 512 + 256) * 2;  // rechtes Auge, Bildmitte
+        camera::RawFromRay(k[1], 1.0 / 512, 1.0 / 512, u, v);
+        check("Tabelle: rechtes Auge an der richtigen Stelle", std::fabs(lut[mitte] / 65535.0 * 2 - 0.5 - u) < 1e-4 &&
+                                                                   std::fabs(lut[mitte + 1] / 65535.0 * 2 - 0.5 - v) < 1e-4);
+    }
 
     check("Zugriffsfehler wird abgefangen", !mrlayer::Guard([] { *static_cast<volatile int*>(nullptr) = 1; }) &&
                                                 mrlayer::Guard([] {}));

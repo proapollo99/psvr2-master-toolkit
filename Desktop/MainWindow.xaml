@@ -1,7 +1,7 @@
 <Window x:Class="FramePacer.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="PSVR2 Master Toolkit" Width="1240" Height="820" MinWidth="1060" MinHeight="680"
+        Title="PSVR2 Master Toolkit" Width="1240" Height="900" MinWidth="1060" MinHeight="680"
         Background="{StaticResource Bg}" FontFamily="{StaticResource UiFont}" WindowStartupLocation="CenterScreen"
         StateChanged="Window_StateChanged">
 
@@ -67,7 +67,7 @@
             <Grid DockPanel.Dock="Top" Height="32" Background="{StaticResource Panel}">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                     <Image Source="/app.ico" Width="16" Height="16" Margin="0,0,10,0" RenderOptions.BitmapScalingMode="HighQuality"/>
-                    <TextBlock Text="PSVR2 Master Toolkit" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="TitleText" Text="PSVR2 Master Toolkit" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button x:Name="TrayBtn" Style="{StaticResource CaptionButton}" Click="TrayBtn_Click" Content="&#xE70D;"
@@ -87,9 +87,6 @@
                 <!-- Navigation -->
                 <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Border}" BorderThickness="0,0,1,0">
                     <DockPanel Margin="14,10,14,14">
-                        <StackPanel DockPanel.Dock="Top" Margin="6,0,0,10">
-                            <TextBlock Text="PSVR2 Master Toolkit" FontSize="18" FontWeight="SemiBold"/>
-                        </StackPanel>
                         <Border DockPanel.Dock="Bottom" Background="{StaticResource Card}" CornerRadius="{StaticResource Radius}" Padding="12,10">
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal">
@@ -104,6 +101,8 @@
                                 <UniformGrid x:Name="DevRow" Columns="3"/>
                             </StackPanel>
                         </Border>
+                        <ContentControl x:Name="ModeRow" DockPanel.Dock="Bottom" Margin="0,8,0,8" Focusable="False"
+                                        ToolTip="Erweitert zeigt zusätzlich „Erweiterte Einstellungen“ und „Experimentell“. Ausgeblendete Einstellungen wirken weiter."/>
                         <ListBox x:Name="Nav" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource NavItem}" SelectionChanged="Nav_SelectionChanged">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
@@ -117,7 +116,7 @@
                                 <GroupStyle>
                                     <GroupStyle.HeaderTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding Name}" Style="{StaticResource MutedText}" FontSize="12" FontWeight="SemiBold" Margin="10,6,0,2"/>
+                                            <TextBlock Text="{Binding Name}" Style="{StaticResource MutedText}" FontSize="12" FontWeight="SemiBold" Margin="10,4,0,1"/>
                                         </DataTemplate>
                                     </GroupStyle.HeaderTemplate>
                                 </GroupStyle>

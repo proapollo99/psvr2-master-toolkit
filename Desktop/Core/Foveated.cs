@@ -123,9 +123,13 @@ public static class Foveated
         if (n > 0) SaveKnown(KnownOpenVrGames().Append(gameDir));
     }
 
-    public static void UninstallOpenVr(string gameDir)
+    /// <summary>Original wiederherstellen (falls vorhanden) und den Eintrag in jedem Fall austragen.
+    /// false = Spielordner ist da, aber es gab kein Original zum Zurueckholen.</summary>
+    public static bool UninstallOpenVr(string gameDir)
     {
-        foreach (var d in FindOpenVrDirs(gameDir).Where(x => x.Installed))
+        bool there = Directory.Exists(gameDir);
+        var installed = there ? FindOpenVrDirs(gameDir).Where(x => x.Installed).ToList() : new();
+        foreach (var d in installed)
         {
             File.Delete(Path.Combine(d.Folder, "openvr_api.dll"));
             File.Move(Path.Combine(d.Folder, "openvr_api_orig.dll"), Path.Combine(d.Folder, "openvr_api.dll"));
@@ -133,6 +137,7 @@ public static class Foveated
             AppLog.Ok($"{d.Folder}: Modul entfernt, Original wiederhergestellt.");
         }
         SaveKnown(KnownOpenVrGames().Where(g => !g.Equals(gameDir, StringComparison.OrdinalIgnoreCase)));
+        return !there || installed.Count > 0;
     }
 
     public static string IniFor(string gameDir)

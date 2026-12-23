@@ -138,7 +138,7 @@ public sealed class CameraZoneTest
                     ctl.Clear();
                     for (uint i = 0; i < OpenVR.MaxDevices; i++)
                     {
-                        if (OpenVR.DeviceClass(i) != OpenVR.ClassController) continue;
+                        if (!OpenVR.IsRealController(i)) continue;
                         int role = OpenVR.ControllerRole(i); var model = OpenVR.PropString(i, 1001);
                         ctl.Add((i, role == 1 || (role != 2 && model.Contains("Left")) ? "Linker Controller" : "Rechter Controller"));
                     }

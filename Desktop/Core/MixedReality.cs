@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.IO.MemoryMappedFiles;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace FramePacer.Core;
@@ -46,6 +48,8 @@ public static class MixedReality
                 try { File.Copy(Path.Combine(src, f), tmp, true); File.Move(tmp, Path.Combine(Bin, f), true); }
                 catch (IOException ex) { try { File.Delete(tmp); } catch { } throw new InvalidOperationException($"{f} ist in Benutzung (läuft ein VR-Spiel?). Spiel beenden und erneut versuchen.", ex); }
             }
+        try { UpdateCalibration(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Warn("Kamera-Kalibrierung nicht geschrieben: " + ex.Message); }
         if (!File.Exists(Ini)) WriteAtomic("schema_version = 1\r\nenabled = true\r\n# Der Layer zeichnet nur in diesen Programmen (Dateiname, mit ; getrennt). Leer = in keinem Spiel.\r\nallowed_apps =\r\nmode = window\r\n");
         using var k = Registry.CurrentUser.CreateSubKey(XrKey);
         k.SetValue(Json, 0, RegistryValueKind.DWord);
@@ -64,6 +68,54 @@ public static class MixedReality
         }
         if (busy.Count > 0) AppLog.Warn($"Layer abgemeldet, aber in Benutzung und nicht gelöscht: {string.Join(", ", busy)} (nach dem Spiel erneut entfernen).");
         else AppLog.Ok("Mixed-Reality-Layer abgemeldet und entfernt (Einstellungen bleiben).");
+    }
+
+    // ---------------------------------------------------------------- Kamera-Kalibrierung und Rohbild
+    static string CalibrationFile => Path.Combine(Dir, "mr_camera.ini");
+    public static bool HasCalibration => File.Exists(CalibrationFile);
+
+    /// <summary>Werte der unteren Kameras aus dem Treiberprotokoll (Zeilen des Eigenbau-Treibers) im Format von mr-demo\core\calibration.h.
+    /// Die letzte Meldung gilt. null, wenn nicht beide Kameras vollständig sind.</summary>
+    public static string CalibrationFromLog(IEnumerable<string> lines)
+    {
+        var head = new string[2]; var low = new string[2]; var high = new string[2];
+        const string Num = @"(-?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?)";
+        foreach (var line in lines)
+        {
+            var m = Regex.Match(line, $"Loaded calibration for camera ([01]) .*fx={Num}, fy={Num}, cx={Num}, cy={Num}");
+            if (m.Success) { head[m.Groups[1].Value[0] - '0'] = string.Join(" ", m.Groups.Values.Skip(2).Select(g => g.Value)); continue; }
+            m = Regex.Match(line, @"CALIBDUMP cam=([01]) p(0-9|10-19):((?: " + Num + @"){10})\s*$");
+            if (m.Success) (m.Groups[2].Value == "0-9" ? low : high)[m.Groups[1].Value[0] - '0'] = m.Groups[3].Value.Trim();
+        }
+        if (head.Concat(low).Concat(high).Any(v => v == null)) return null;
+        return string.Concat(Enumerable.Range(0, 2).Select(c => $"cam{c} = {head[c]} {low[c]} {high[c]}\n"));
+    }
+
+    /// <summary>Schreibt mr_camera.ini, wenn das Protokoll Werte hat; sonst bleibt die vorhandene Datei.</summary>
+    public static void UpdateCalibration(string logFile = null)
+    {
+        logFile ??= HmdProbe.LogFile;
+        if (!File.Exists(logFile)) return;
+        using var reader = new StreamReader(new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        var text = CalibrationFromLog(Lines(reader));
+        if (text == null || (HasCalibration && File.ReadAllText(CalibrationFile) == text)) return;
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(CalibrationFile + ".neu", text);
+        File.Move(CalibrationFile + ".neu", CalibrationFile, true);
+        static IEnumerable<string> Lines(StreamReader r) { while (r.ReadLine() is { } l) yield return l; }
+    }
+
+    /// <summary>Fordert gerade ein Programm (Handtracking) die vier Kameras an? Dann liefert das Headset kein Bild für Mixed Reality.</summary>
+    public static bool FourCamerasInUse()
+    {
+        try
+        {
+            using var map = MemoryMappedFile.OpenExisting(@"Local\PSVR2Tools_VierKameras", MemoryMappedFileRights.Read);
+            using var view = map.CreateViewAccessor(0, 64, MemoryMappedFileAccess.Read);
+            long asked = view.ReadInt64(8), now = Environment.TickCount64;
+            return asked != 0 && asked <= now + 2000 && now < asked + 2000;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     // ---------------------------------------------------------------- Einstellungen (nur Schluessel vor dem ersten [Abschnitt])
