@@ -49,6 +49,13 @@ bool DashboardOpen() {
   return view && (view[0] & 2) != 0;
 }
 
+// „Blinzeln einmessen“ in der App: solange ihr Ereignis existiert, nichts ausloesen (mit dem Ende der App verschwindet es)
+bool Measuring() {
+  const HANDLE event = OpenEventW(SYNCHRONIZE, FALSE, L"Local\\PSVR2ToolkitEinmessen");
+  if (event) CloseHandle(event);
+  return event != nullptr;
+}
+
 long long NowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 // Eigenes Eingabeprofil der Brille neben Sonys Dateien: Sonys Profil plus zwei Tasten, die nur SteamVR (Laserpointer, Menue) nutzt.
@@ -175,7 +182,7 @@ void HeadClick::OnHmdPose(const vr::DriverPose_t &pose) {
   const bool tracking = pose.poseIsValid && pose.result == vr::TrackingResult_Running_OK;
   virt->Update((s.dwellClick || s.blinkOn) && released && !DashboardOpen() && !others.any, pose, now); // kurze Ortungsluecken schalten ihn nicht ab
 
-  if (s.dwellClick && released && !others.real && tracking) {
+  if (s.dwellClick && released && !others.real && tracking && !Measuring()) {
     const vr::HmdQuaternion_t &q = pose.qRotation;
     const double f[3] = {-2 * (q.x * q.z + q.w * q.y), -2 * (q.y * q.z - q.w * q.x), 2 * (q.x * q.x + q.y * q.y) - 1};
     if (dwell.Update(now / 1000.0, f, s.dwellSeconds)) {
@@ -208,7 +215,7 @@ void HeadClick::OnGaze(bool eyesClosed) {
     return;
   }
   const int n = counter.Update(NowMs() / 1000.0, eyesClosed, s.blinkGapMs / 1000.0);
-  if (n == 0) return;
+  if (n == 0 || Measuring()) return;
   const int action = s.blink[n - 2];
   // Mit echten Controllern ruht das Blinzeln; im nicht freigegebenen Spiel bleibt nur viermal = SteamVR-Menue
   if (g_realControllers || (!Released() && !(n == 4 && action == 2))) return;

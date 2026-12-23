@@ -33,7 +33,7 @@
 | `mr-demo/` | C++ / CMake | Mixed-Reality-Demo und OpenXR-API-Layer `XR_APILAYER_mr_region` (Kamerabild in Bereichen einblenden) |
 | `Toolkit-Eigenbau/` | Build-Skript | Baut nur `driver_playstation_vr2.dll` aus einem Fork von BnuuySolutions/PSVR2Toolkit |
 | `Installer/` | PowerShell | Baut und installiert das Gesamtpaket |
-| `Tests/` | C# / xUnit | 70 Tests (u. a. Sicherungen, Konfiguration, Mixed Reality, Menü, Blick & Lidschlag) |
+| `Tests/` | C# / xUnit | 76 Tests (u. a. Sicherungen, Konfiguration, Mixed Reality, Menü, Blick & Lidschlag) |
 
 ## Wichtige Dateien zur Laufzeit
 

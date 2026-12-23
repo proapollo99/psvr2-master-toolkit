@@ -9,7 +9,7 @@ $env:DOTNET_ROOT = "$env:LOCALAPPDATA\Microsoft\dotnet-sdk11"   # Beispiel: benu
 $env:PATH = "$env:DOTNET_ROOT;$env:PATH"
 
 dotnet build Desktop\FramePacer.csproj -c Release
-dotnet test  Tests\FramePacer.Tests.csproj                     # erwartet: 70/70 grün
+dotnet test  Tests\FramePacer.Tests.csproj                     # erwartet: 76/76 grün
 dotnet publish Desktop\FramePacer.csproj -c Release -r win-x64 --self-contained false -o App
 ```
 

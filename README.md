@@ -1,7 +1,7 @@
 # PSVR2 Master Toolkit
 
 Windows-App zum **Einstellen, Prüfen und Messen der PlayStation VR2 am PC** (SteamVR + PS VR2 PC-Adapter).
-Version **2.11.0** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePacer*
+Version **2.12.0** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePacer*
 
 > Freie Software unter der MIT-Lizenz (siehe [Lizenz](#lizenz)).
 
@@ -12,11 +12,12 @@ Version **2.11.0** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePace
 ## Neu seit 2.4.0
 
 - **Blick & Lidschlag** (anfangs aus): Verweil-Klick mit Ladekreis, Lidschlag-Befehle (2× Bestätigen, 3× Kontextmenü, 4× SteamVR-Menü), virtueller Controller am Kopf, Freigabe pro Spiel.
+- **Blinzeln einmessen** (2.12.0, Vorabversion): misst mit Ansagen dein Blinzeln und schlägt die passende Pause zwischen zwei Lidschlägen vor.
 - **Controller:** Sprungwächter und Höchsttempo für die Sticks.
 - **App:** Umschalter „Standard / Erweitert“, neu gegliedertes Menü.
 - **Mixed Reality** (experimentell): schärferes Kamerabild.
 
-**Teststand:** Mit der Brille geprüft sind Verweil-Klick mit Ladekreis, Lidschlag-Befehle (2×, 3×, 4×, Stand 2.11.0), der Sprungwächter im Controller-Test, das Höchsttempo der Sticks und Mixed Reality in einem OpenXR-Spiel. Nicht mit der Brille geprüft ist der virtuelle Controller in VR-Apps. Mixed Reality bleibt experimentell.
+**Teststand:** Mit der Brille geprüft sind Verweil-Klick mit Ladekreis, Lidschlag-Befehle (2×, 3×, 4×, Stand 2.11.0), der Sprungwächter im Controller-Test, das Höchsttempo der Sticks und Mixed Reality in einem OpenXR-Spiel. Nicht mit der Brille geprüft sind der virtuelle Controller in VR-Apps und „Blinzeln einmessen“ (2.12.0). Mixed Reality bleibt experimentell.
 
 ## Inhalt
 
@@ -42,7 +43,7 @@ Die App hat zwei Ansichten, umschaltbar unten im Menü: **Standard** zeigt das N
 | Einstellen | **SteamVR & Brille** | Bildrate, Auflösung, Motion Smoothing, Standby, Brillen-Vibration |
 | | **Spiele** | Eigene Werte pro Spiel, Freigabe für Foveated Rendering sowie Blick & Lidschlag |
 | Erweiterte Einstellungen | **Controller & Vibration** | Zitterfilter, Sprungwächter, Sticks mit Höchsttempo, Trigger, Finger, Vibration |
-| | **Blick & Lidschlag** | Bedienen ohne Controller: Verweil-Klick und Blinzel-Befehle |
+| | **Blick & Lidschlag** | Bedienen ohne Controller: Verweil-Klick und Blinzel-Befehle, Blinzeln einmessen |
 | | **Foveated Rendering** | Scharf nur dort rendern, wo man hinschaut |
 | Prüfen & Messen | **Gesamttest** | Alle Prüfungen nacheinander |
 | | **Headset-Test** | Anschluss, Sensoren, Display, Vibration, Eye-Tracking, Tracking |
@@ -120,7 +121,7 @@ Desktop/            WPF-App (C#, .NET 11) – Projekt FramePacer.csproj, EXE: PS
   Core/             Logik: SteamVR-Konfig, Messung, Sicherungen, Recenter, Eye-Check, MR, NVML …
   Pages/            Eine Klasse pro Menüseite
   Controls/         Eigene Steuerelemente (Ui, ZoneMap, ShapeEditor, Overlays …)
-Tests/              xUnit-Tests (70 Tests)
+Tests/              xUnit-Tests (76 Tests)
 OpenVRBridge.cs     Gemeinsame OpenVR-Anbindung (App + Konsolenversion)
 PSVR2-FramePacer.ps1  Ältere Konsolenversion (PowerShell 7), Start über Start.cmd
 FoveatedModul/      C++: OpenVR-Proxy + OpenXR-Layer für Foveated Rendering, Testszenen

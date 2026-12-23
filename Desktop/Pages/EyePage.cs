@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using FramePacer.App.Controls;
@@ -39,6 +41,7 @@ public sealed class EyePage : PageBase
         hc.Children.Add(Ui.Status(Level.Info, "Die Tasten (Enter, Esc, Pfeile …) gehen an das Fenster im Vordergrund am PC, zum Beispiel für Programme und Spiele mit Tastatursteuerung."));
         hc.Children.Add(Ui.Row("Pause zwischen Lidschlägen", Ui.Tune(250, 800, I("toolsBlinkGapMs", 300), 50, v => $"{v:F0} ms", v => Set("toolsBlinkGapMs", (int)v, 300, "blinzel-pause"), 300),
             "So weit dürfen zwei Lidschläge einer Folge höchstens auseinander liegen. Größer = leichter, aber mehr Fehlauslösungen."));
+        hc.Children.Add(Calibration(I("toolsBlinkGapMs", BlinkCalibration.DefaultGapMs)));
         Add(Ui.Card("Blick & Lidschlag", hc));
 
         Add(Ui.Buttons(Ui.Btn("Alles auf Standard zurücksetzen", async (b, _) => await Ui.Guard(async () =>
@@ -53,6 +56,97 @@ public sealed class EyePage : PageBase
             AppLog.Ok("Blick & Lidschlag auf Standard zurückgesetzt.");
             Refresh();
         }, b as Button))));
+    }
+
+    // ------------------------------------------------------------------ Blinzeln einmessen
+    CancellationTokenSource _measure;
+    BlinkCalibration.Result _result;
+    readonly TextBlock _info = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) };
+
+    UIElement Calibration(int current)
+    {
+        var box = new StackPanel();
+        (_info.Parent as Panel)?.Children.Remove(_info);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        if (_measure != null)
+            buttons.Children.Add(Ui.Btn("Abbrechen", (_, _) => _measure?.Cancel()));
+        else if (_result?.Ok == true)
+        {
+            buttons.Children.Add(Ui.Btn($"{_result.GapMs} ms übernehmen", (_, _) => { var gap = _result.GapMs; _result = null; Set("toolsBlinkGapMs", gap, BlinkCalibration.DefaultGapMs, "blinzel-pause"); }, true));
+            buttons.Children.Add(Ui.Btn("Verwerfen", (_, _) => { _result = null; Refresh(); }));
+        }
+        else
+        {
+            buttons.Children.Add(Ui.Btn("Einmessen starten", (_, _) => _ = Ui.Guard(Measure)));
+            if (current != BlinkCalibration.DefaultGapMs)
+                buttons.Children.Add(Ui.Btn("Zurück auf Standard", (_, _) => { _result = null; Set("toolsBlinkGapMs", BlinkCalibration.DefaultGapMs, BlinkCalibration.DefaultGapMs, "blinzel-pause"); }));
+        }
+        box.Children.Add(Ui.Row("Blinzeln einmessen", buttons,
+            $"Misst mit Ansagen etwa zweieinhalb Minuten lang und schlägt die Pause passend zu dir vor (jetzt: {current} ms). Brille aufsetzen, SteamVR an. Währenddessen lösen Blinzeln und Verweil-Klick nichts aus. Die Messwerte werden nicht gespeichert."));
+        if (_measure != null || _result != null) box.Children.Add(_info);
+        return box;
+    }
+
+    async Task Measure()
+    {
+        if (_measure != null) return;
+        var cancel = _measure = new CancellationTokenSource();
+        _result = null;
+        _info.Text = "Messung wird vorbereitet …";
+        Refresh();
+        try
+        {
+            _result = await Task.Run(() => Record(cancel.Token, text => Dispatcher.BeginInvoke(() => _info.Text = text)));
+            _info.Text = _result.Text;
+            Speech.Say(_result.Ok ? $"Fertig. Vorschlag: {_result.GapMs} Millisekunden. Bitte in der App bestätigen." : "Fertig. " + _result.Text, true);
+        }
+        catch (OperationCanceledException) { Speech.Say("Messung abgebrochen.", true); }
+        finally { _measure = null; cancel.Dispose(); Refresh(); }
+    }
+
+    static BlinkCalibration.Result Record(CancellationToken cancel, Action<string> show)
+    {
+        if (!ToolkitApi.Acquire()) return new(false, 0, ToolkitApi.LastError + " Es wurde nichts geändert.");
+        // Solange es dieses Ereignis gibt, löst der Treiber nichts aus; stürzt die App ab, verschwindet es von selbst
+        var pause = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\PSVR2ToolkitEinmessen");
+        try
+        {
+            var phases = new (int Seconds, string Say)[]
+            {
+                (60, "Erstens. Eine Minute ganz normal schauen und blinzeln, nicht daran denken."),
+                (25, "Zweitens. Immer zweimal zügig blinzeln, dann zwei Sekunden Pause."),
+                (25, "Drittens. Immer dreimal blinzeln, dann Pause."),
+                (25, "Viertens. Immer viermal blinzeln, dann Pause."),
+            };
+            var data = new List<(double, bool)>[phases.Length];
+            // gleich melden statt erst nach der ersten Minute
+            if (ToolkitApi.ReadGaze(2000) == null) return new(false, 0, "Keine Blickdaten. Brille aufsetzen, SteamVR starten und noch einmal messen. Es wurde nichts geändert.");
+            var clock = Stopwatch.StartNew();
+            for (int i = 0; i < phases.Length; i++)
+            {
+                show(phases[i].Say);
+                Speech.Say(phases[i].Say, true);
+                Speech.Wait();
+                var samples = data[i] = new();
+                uint frame = 0;
+                for (double end = clock.Elapsed.TotalSeconds + phases[i].Seconds; clock.Elapsed.TotalSeconds < end;)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    var g = ToolkitApi.ReadGaze(30);
+                    if (g == null || g.Frame == frame) { Thread.Sleep(2); continue; }
+                    frame = g.Frame;
+                    samples.Add((clock.Elapsed.TotalSeconds, g.Left.BlinkValid && g.Left.Blink && g.Right.BlinkValid && g.Right.Blink));
+                }
+                if (samples.Count < phases[i].Seconds * 20) return new(false, 0, "Keine Blickdaten. Brille aufsetzen, SteamVR starten und noch einmal messen. Es wurde nichts geändert.");
+            }
+            return BlinkCalibration.Evaluate(data[0], data[1..]);
+        }
+        finally
+        {
+            Thread.Sleep(1000); // der Treiber wertet die letzte Folge erst nach der Pause aus
+            pause.Dispose();
+            ToolkitApi.Release();
+        }
     }
 
     // Aktionen je Lidschlag-Folge (Codes wie in head_click.cpp: 1..4 eigene Aktionen, ab 8 Windows-Tastencode)
