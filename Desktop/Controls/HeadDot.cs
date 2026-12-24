@@ -13,7 +13,7 @@ public static class HeadDot
     const int Px = 64;
     static ulong _handle;
     static bool _failed, _shown, _want, _on, _near;
-    const float DotM = 0.014f, RingM = 0.06f, FarM = 1.3f, NearM = 0.5f;   // Breite bei FarM; im Menü auf NearM verkleinert
+    const float DotM = 0.014f, RingM = 0.06f, FarM = 1.3f, NearM = 0.95f;  // Breite bei FarM. NearM knapp vor der Menüfläche (gemessen ab 1,0 m): näher schielt man, dahinter verdeckt das Menü
     static JsonObject _cfg;
     static MemoryMappedFile _map;
     static MemoryMappedViewAccessor _view;

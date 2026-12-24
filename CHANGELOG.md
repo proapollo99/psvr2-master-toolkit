@@ -2,6 +2,10 @@
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
 
+## [2.12.6] – 2026-12-24
+### Behoben
+- Blickpunkt im SteamVR-Menü liegt jetzt knapp vor der Menüfläche (0,95 m statt 0,5 m): kein Schielen und kein seitlicher Versatz zum Klickpunkt mehr (noch nicht mit Brille getestet).
+
 ## [2.12.5] – 2026-12-24
 ### Geändert
 - SteamVR-Menü ohne Controller: Dort steht jetzt der eigene Blickpunkt; der virtuelle Controller meldet sich nur zum Klicken kurz an, so bleibt sein Laserstrahl weg (noch nicht mit Brille getestet).
