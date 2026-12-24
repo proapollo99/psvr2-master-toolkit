@@ -4,19 +4,19 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Da
 
 ## [2.12.8] – 2026-12-24
 ### Neu
-- Schalter „Blickpunkt anzeigen“ auf der Seite „Blick & Lidschlag“ (Standard: aus).
+- Schalter „Blickpunkt anzeigen“ auf der Seite „Blick & Lidschlag“ (Standard: aus; noch nicht mit Brille getestet).
 
 ## [2.12.7] – 2026-12-24
 ### Geändert
-- Blickpunkt im SteamVR-Menü folgt der angeschauten Menüfläche und bleibt knapp davor: so weit hinten wie möglich, ohne dahinter zu verschwinden.
+- Blickpunkt im SteamVR-Menü folgt der angeschauten Menüfläche und bleibt knapp davor: so weit hinten wie möglich, ohne dahinter zu verschwinden (noch nicht mit Brille getestet).
 
 ## [2.12.6] – 2026-12-24
 ### Behoben
-- Blickpunkt im SteamVR-Menü liegt jetzt knapp vor der Menüfläche (0,95 m statt 0,5 m): kein Schielen und kein seitlicher Versatz zum Klickpunkt mehr (noch nicht mit Brille getestet).
+- Blickpunkt im SteamVR-Menü liegt jetzt knapp vor der Menüfläche (0,95 m statt 0,5 m): kein Schielen und kein seitlicher Versatz zum Klickpunkt mehr (mit Brille geprüft).
 
 ## [2.12.5] – 2026-12-24
 ### Geändert
-- SteamVR-Menü ohne Controller: Dort steht jetzt der eigene Blickpunkt; der virtuelle Controller meldet sich nur zum Klicken kurz an, so bleibt sein Laserstrahl weg (noch nicht mit Brille getestet).
+- SteamVR-Menü ohne Controller: Dort steht jetzt der eigene Blickpunkt; der virtuelle Controller meldet sich nur zum Klicken kurz an, so bleibt sein Laserstrahl weg (mit Brille geprüft).
 
 ## [2.12.4] – 2026-12-24
 ### Hinzugefügt
@@ -24,7 +24,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Da
 
 ## [2.12.3] – 2026-12-24
 ### Behoben
-- Mit Blick-Funktionen an stand ein weißer Controller im Sichtfeld: Der virtuelle Controller hat jetzt ein unsichtbares Modell (noch nicht mit Brille getestet).
+- Mit Blick-Funktionen an stand ein weißer Controller im Sichtfeld: Der virtuelle Controller hat jetzt ein unsichtbares Modell.
 - Der virtuelle Controller zeigt im SteamVR-Status ein Auge statt eines grauen Sechsecks (Bilder aus dem Handtracking-Treiber; ohne ihn bleibt das Standardsymbol).
 
 ## [2.12.2] – 2026-12-24
