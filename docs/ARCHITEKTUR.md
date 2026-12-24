@@ -28,7 +28,6 @@
 |---|---|---|
 | `Desktop/` | C# / WPF | Die App. `FramePacer.csproj`, Namespace `FramePacer.App` (historisch), EXE `PSVR2-Master-Toolkit.exe` |
 | `OpenVRBridge.cs` | C# | P/Invoke-Anbindung an `openvr_api.dll`, von App und Konsolenversion genutzt |
-| `PSVR2-FramePacer.ps1` | PowerShell 7 | Vorgänger als Konsolenmenü; gleiches Sicherungsformat |
 | `FoveatedModul/` | C++17 | `openvr_api.dll`-Proxy (D3D11/12) und OpenXR-API-Layer `psvr2_foveated_xr.dll`; nutzt Blickdaten des Toolkits + NVIDIA VRS |
 | `mr-demo/` | C++ / CMake | Mixed-Reality-Demo und OpenXR-API-Layer `XR_APILAYER_mr_region` (Kamerabild in Bereichen einblenden) |
 | `Toolkit-Eigenbau/` | Build-Skript | Baut nur `driver_playstation_vr2.dll` aus einem Fork von BnuuySolutions/PSVR2Toolkit |

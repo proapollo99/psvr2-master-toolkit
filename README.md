@@ -124,7 +124,6 @@ Desktop/            WPF-App (C#, .NET 11) – Projekt FramePacer.csproj, EXE: PS
   Controls/         Eigene Steuerelemente (Ui, ZoneMap, ShapeEditor, Overlays …)
 Tests/              xUnit-Tests (76 Tests)
 OpenVRBridge.cs     Gemeinsame OpenVR-Anbindung (App + Konsolenversion)
-PSVR2-FramePacer.ps1  Ältere Konsolenversion (PowerShell 7), Start über Start.cmd
 FoveatedModul/      C++: OpenVR-Proxy + OpenXR-Layer für Foveated Rendering, Testszenen
 mr-demo/            C++: Mixed-Reality-Demo + OpenXR-API-Layer (CMake)
 Toolkit-Eigenbau/   Build-Skript für den Eigenbau des PSVR2-Toolkit-Treibers
@@ -164,7 +163,6 @@ C++-Module, Abhängigkeiten und Stolperfallen: [docs/BUILD.md](docs/BUILD.md)
 | [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md) | Aufbau, Datenflüsse, Dateien, Sicherungskonzept |
 | [docs/BUILD.md](docs/BUILD.md) | Bauen von App, Tests, C++-Modulen, Installer |
 | [docs/INSTALLER.md](docs/INSTALLER.md) | Was der Installer tut, Update-Verhalten bei Sony-Treiber-Updates |
-| [docs/GIT.md](docs/GIT.md) | Lokalen Ordner mit diesem Repo verbinden |
 | [mr-demo/README.md](mr-demo/README.md) | Mixed-Reality-Demo und Layer |
 | [CHANGELOG.md](CHANGELOG.md) | Versionsverlauf |
 

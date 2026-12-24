@@ -110,4 +110,3 @@ Jede Aktion bestätigt sich per Sprachansage. Die vollständige Liste steht in d
 
 ## Konsolenversion
 
-`Start.cmd` startet die ältere PowerShell-Konsolenversion (`PSVR2-FramePacer.ps1`, PowerShell 7). Sie nutzt dasselbe Sicherungsformat.
