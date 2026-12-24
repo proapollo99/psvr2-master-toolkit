@@ -58,6 +58,7 @@ public partial class App : Application
     {
         // Erst die Statusabfrage sauber loesen, dann trennen (kein Zugriff auf getrennte Schnittstelle)
         try { FramePacer.App.Pages.SteamVrPage.StopRumble(); } catch { }   // Brillen-Vibration nie anlassen
+        try { if (PoseLog.On) PoseLog.Enable(false); } catch { }   // App waehrend des Controller-Tests geschlossen
         try { DeviceMonitor.Release(); } catch { }
         try { VrLink.Shutdown(); } catch { }
         base.OnExit(e);

@@ -10,9 +10,12 @@ public static class PoseLog
 {
     public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PSVR2-Master-Toolkit");
 
+    public static bool On { get; private set; }
+
     /// <summary>Schaltet die Aufzeichnung im Treiber ein oder aus (wirkt nach spaetestens 0,5 s).</summary>
     public static void Enable(bool on)
     {
+        On = on;
         try { VrConfig.SetLive("playstation_vr2_ex", "toolsPoseLog", JsonValue.Create(on)); }
         catch (InvalidOperationException ex) { AppLog.Warn("Aufzeichnung: " + ex.Message); }
     }

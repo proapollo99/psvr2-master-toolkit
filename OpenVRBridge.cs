@@ -1,8 +1,9 @@
 // OpenVR-Anbindung fuer den PSVR2 FramePacer.
 // Nutzt die openvr_api.dll aus der SteamVR-Installation und die C-Funktionstabellen ("FnTable:").
 // Layouts/Reihenfolgen exakt nach ValveSoftware/openvr headers/openvr_capi.h + openvr.h:
-//   IVRCompositor_029, IVRApplications_008, IVRSettings_003.
+//   IVRCompositor_029, IVRApplications_008, IVRSettings_003, IVRSystem_026.
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -105,9 +106,6 @@ namespace FramePacer
         [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Ansi)] delegate void D_SetBool(string s, string k, [MarshalAs(UnmanagedType.I1)] bool v, ref int err);
         [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Ansi)] delegate void D_SetInt(string s, string k, int v, ref int err);
         [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Ansi)] delegate void D_SetFloat(string s, string k, float v, ref int err);
-        [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Ansi)] [return: MarshalAs(UnmanagedType.I1)] delegate bool D_GetBool(string s, string k, ref int err);
-        [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Ansi)] delegate int D_GetInt(string s, string k, ref int err);
-        [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Ansi)] delegate float D_GetFloat(string s, string k, ref int err);
         [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Ansi)] delegate void D_RemoveSection(string s, ref int err);
         [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Ansi)] delegate void D_RemoveKey(string s, string k, ref int err);
 
@@ -117,6 +115,8 @@ namespace FramePacer
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] [return: MarshalAs(UnmanagedType.I1)] delegate bool D_PropBool(uint dev, int prop, ref int err);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate float D_PropFloat(uint dev, int prop, ref int err);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate uint D_PropString(uint dev, int prop, StringBuilder buf, uint len, ref int err);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] [return: MarshalAs(UnmanagedType.I1)] delegate bool D_PollEvent(IntPtr ev, uint size);
 
         // IVROverlay_028 (optional - Einblendungen in der Brille)
         [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Ansi)] delegate int D_CreateOverlay(string key, string name, ref ulong handle);
@@ -136,13 +136,15 @@ namespace FramePacer
         // IVRChaperoneSetup_006 (optional - Zentrieren / Raumausrichtung)
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] [return: MarshalAs(UnmanagedType.I1)] delegate bool D_ChsCommit(int configFile);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void D_ChsVoid();
-        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void D_ChsInt(int configFile);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] [return: MarshalAs(UnmanagedType.I1)] delegate bool D_ChsGetMat([Out] float[] m34);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void D_ChsSetMat([In] float[] m34);
 
         static IntPtr _lib, _comp, _apps, _set, _sys, _ov, _ov29, _chs;
         static D_Void _shutdown;
         public static bool Connected { get { return _comp != IntPtr.Zero; } }
+        /// <summary>SteamVR beendet sich: jeder weitere Aufruf wirft, damit laufende Schleifen abbrechen.</summary>
+        public static volatile bool Closing;
+        static readonly ConcurrentDictionary<(IntPtr, Type), object> _fns = new ConcurrentDictionary<(IntPtr, Type), object>();
         public static string LastError = "";
 
         static T Export<T>(string name) where T : class
@@ -152,10 +154,11 @@ namespace FramePacer
         static T Fn<T>(IntPtr table, int index) where T : class
         {
             // Getrennt (oder SteamVR beendet): sauberer Fehler statt Speicherzugriff auf Adresse 0
+            if (Closing) throw new InvalidOperationException("SteamVR wird beendet");
             if (table == IntPtr.Zero) throw new InvalidOperationException("Keine Verbindung zu SteamVR (getrennt)");
             IntPtr p = Marshal.ReadIntPtr(table, index * IntPtr.Size);
             if (p == IntPtr.Zero) throw new InvalidOperationException("OpenVR-Funktion " + index + " fehlt");
-            return Marshal.GetDelegateForFunctionPointer(p, typeof(T)) as T;
+            return (T)_fns.GetOrAdd((p, typeof(T)), k => Marshal.GetDelegateForFunctionPointer(k.Item1, k.Item2));
         }
 
         // Verbindet sich als Hintergrund-App (startet SteamVR NICHT selbst).
@@ -196,15 +199,15 @@ namespace FramePacer
 
         public static void Disconnect()
         {
+            Closing = false;
             if (!Connected) return;
             _comp = _apps = _set = _sys = _ov = _ov29 = _chs = IntPtr.Zero;
+            _fns.Clear();
             try { _shutdown(); } catch { }
         }
 
         // ---------- Compositor (Indizes aus VR_IVRCompositor_FnTable) ----------
         public static uint SceneProcessId() { return Fn<D_U32>(_comp, 24)(); }          // GetCurrentSceneFocusProcess
-        public static bool MotionSmoothingEnabled() { return Fn<D_Bool>(_comp, 45)(); }   // IsMotionSmoothingEnabled
-        public static bool MotionSmoothingSupported() { return Fn<D_Bool>(_comp, 46)(); } // IsMotionSmoothingSupported
         public static bool SceneLoading() { return Fn<D_Bool>(_comp, 47)(); }             // IsCurrentSceneFocusAppLoading
 
         public static FrameTiming[] GetFrameTimings(int count)                             // GetFrameTimings (11)
@@ -278,6 +281,21 @@ namespace FramePacer
             return e == 0 ? sb.ToString() : "";
         }
 
+        /// <summary>Liest alle anstehenden Ereignisse. true = SteamVR beendet sich (VREvent_Quit 700), bereits quittiert.</summary>
+        public static bool PollQuit()
+        {
+            if (_sys == IntPtr.Zero || Closing) return false;
+            const int size = 64;                                          // VREvent_t unter Windows, eventType bei Offset 0
+            IntPtr buf = Marshal.AllocHGlobal(size);
+            try
+            {
+                while (Fn<D_PollEvent>(_sys, 30)(buf, size))              // PollNextEvent
+                    if (Marshal.ReadInt32(buf) == 700) { Fn<D_Void>(_sys, 47)(); return true; }   // AcknowledgeQuit_Exiting
+                return false;
+            }
+            finally { Marshal.FreeHGlobal(buf); }
+        }
+
         // ---------- Overlay (Indizes aus VR_IVROverlay_FnTable, IVROverlay_028) ----------
         public static bool OverlayAvailable { get { return _ov != IntPtr.Zero; } }
         public static bool DashboardVisible() { return Fn<D_Bool>(_ov, 68)(); }          // IsDashboardVisible
@@ -286,6 +304,17 @@ namespace FramePacer
             ulong h = 0; int e = Fn<D_FindOverlay>(_ov, 0)(key, ref h);                 // FindOverlay: schon vorhanden (z. B. nach Neustart der Seite)?
             if (e != 0 || h == 0) { h = 0; e = Fn<D_CreateOverlay>(_ov, 1)(key, name, ref h); }
             handle = h; return e;
+        }
+        /// <summary>Anlegen mit Breite, Reihenfolge und Sichtbarkeit auch im SteamVR-Menue/Desktop. handle 0 = abgelehnt.</summary>
+        public static int OverlaySetup(string key, string name, float width, uint order, out ulong handle)
+        {
+            int e = OverlayCreate(key, name, out handle);
+            if (e != 0 || handle == 0) { handle = 0; return e; }
+            OverlayWidth(handle, width);
+            OverlayFlag(handle, OverlayFlagSortWithNonSceneOverlays, true);
+            OverlayFlag(handle, OverlayFlagVisibleInDashboard, true);
+            OverlaySortOrder(handle, order);
+            return 0;
         }
         public static int OverlayDestroy(ulong h) { return Fn<D_OvHandle>(_ov, 3)(h); }
         public static int OverlaySortOrder(ulong h, uint order) { return Fn<D_OvUInt>(_ov, 20)(h, order); }
@@ -296,7 +325,12 @@ namespace FramePacer
         public static int OverlayRelativeTo(ulong h, uint device, float[] m34) { return Fn<D_OvTransform>(_ov, 35)(h, device, m34); }
         public static int OverlayShow(ulong h) { return Fn<D_OvHandle>(_ov, 43)(h); }
         public static int OverlayHide(ulong h) { return Fn<D_OvHandle>(_ov, 44)(h); }
-        public static int OverlayRaw(ulong h, IntPtr rgba, uint w, uint hgt) { return Fn<D_OvRaw>(_ov, 62)(h, rgba, w, hgt, 4); }
+        public static int OverlayRaw(ulong h, byte[] rgba, uint w, uint hgt)
+        {
+            var pin = GCHandle.Alloc(rgba, GCHandleType.Pinned);
+            try { return Fn<D_OvRaw>(_ov, 62)(h, pin.AddrOfPinnedObject(), w, hgt, 4); }
+            finally { pin.Free(); }
+        }
 
         static readonly string[] MenuPanels = { "valve.steam.gamepadui.main", "valve.steam.gamepadui.bar", "system.systemui", "system.desktop.1", "system.desktop.2", "system.desktop.3", "system.desktop.4" };
 
@@ -326,15 +360,11 @@ namespace FramePacer
         public static float[] ChsGetStanding() { var m = new float[12]; return Fn<D_ChsGetMat>(_chs, 7)(m) ? m : null; }
         public static void ChsSetSeated(float[] m) { Fn<D_ChsSetMat>(_chs, 11)(m); }
         public static void ChsSetStanding(float[] m) { Fn<D_ChsSetMat>(_chs, 12)(m); }
-        public static void ChsReload() { Fn<D_ChsInt>(_chs, 13)(ChaperoneLive); }
 
         // ---------- Settings (Indizes aus VR_IVRSettings_FnTable) ----------
         public static int SetBool(string s, string k, bool v) { int e = 0; Fn<D_SetBool>(_set, 1)(s, k, v, ref e); return e; }
         public static int SetInt(string s, string k, int v) { int e = 0; Fn<D_SetInt>(_set, 2)(s, k, v, ref e); return e; }
         public static int SetFloat(string s, string k, float v) { int e = 0; Fn<D_SetFloat>(_set, 3)(s, k, v, ref e); return e; }
-        public static bool GetBool(string s, string k, out int e) { e = 0; return Fn<D_GetBool>(_set, 5)(s, k, ref e); }
-        public static int GetInt(string s, string k, out int e) { e = 0; return Fn<D_GetInt>(_set, 6)(s, k, ref e); }
-        public static float GetFloat(string s, string k, out int e) { e = 0; return Fn<D_GetFloat>(_set, 7)(s, k, ref e); }
         public static int RemoveSection(string s) { int e = 0; Fn<D_RemoveSection>(_set, 9)(s, ref e); return e; }
         public static int RemoveKey(string s, string k) { int e = 0; Fn<D_RemoveKey>(_set, 10)(s, k, ref e); return e; }
     }

@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <thread>
 
 #include <windows.h>
 
@@ -21,7 +22,7 @@ std::atomic<uint8_t> SenseController::g_ShouldResetLEDTrackingInTicks = 0;
 SenseController SenseController::leftController = SenseController(true);
 SenseController SenseController::rightController = SenseController(false);
 
-std::atomic<std::thread *> hapticsThread;
+static std::jthread *hapticsThread = nullptr; // Zeiger: ohne Destroy() kein join beim Entladen der DLL
 
 void SenseController::SetGeneratedHaptic(float freq, uint32_t amp, uint32_t sampleCount) {
   std::scoped_lock<std::mutex> lock(controllerMutex);
@@ -83,8 +84,23 @@ void SenseController::SetHandle(void *handle, int padHandle) {
   }
 }
 
+// Nur das fehlgeschlagene Handle schliessen: nach einem Neuverbinden haengt hier schon ein neues
+void SenseController::DropHandle(void *failedHandle) {
+  {
+    std::scoped_lock<std::mutex> lock(controllerMutex);
+    if (failedHandle == NULL || this->handle != failedHandle) {
+      return;
+    }
+    this->handle = NULL;
+    this->padHandle = -1;
+  }
+
+  CloseHandle(failedHandle);
+}
+
 void SenseController::SendToDevice() {
   SenseControllerPacket_t buffer;
+  void *device = NULL;
 
   {
     std::scoped_lock<std::mutex> lock(this->controllerMutex);
@@ -93,6 +109,7 @@ void SenseController::SendToDevice() {
     if (this->handle == NULL || !ControllerTuning::Settings().enhancedHaptics) {
       return;
     }
+    device = this->handle;
 
     memset(&buffer, 0, sizeof(buffer));
 
@@ -175,25 +192,20 @@ void SenseController::SendToDevice() {
     return;
   }
 
-  auto timeoutLambda = [this]() {
+  auto timeoutLambda = [this, device]() {
     Util::DriverLog("Send operation timed out. Closing device.\r\n");
 
-    CloseHandle(this->handle);
-
-    this->SetHandle(NULL, -1);
+    this->DropHandle(device);
   };
 
-  if (!asyncWriter.Write(this->handle, &buffer, sizeof(buffer), 5000, timeoutLambda)) {
-    CloseHandle(this->handle);
-
-    this->SetHandle(NULL, -1);
-
+  if (!asyncWriter.Write(device, &buffer, sizeof(buffer), 5000, timeoutLambda)) {
     Util::DriverLog("Failed to send. Closing device. Last error: {:#x}\r\n", GetLastError());
-    return;
+
+    this->DropHandle(device);
   }
 };
 
-void SenseThread() {
+void SenseThread(std::stop_token stop) {
   // Set thread importance
   SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
 
@@ -209,7 +221,7 @@ void SenseThread() {
   LARGE_INTEGER start;
   QueryPerformanceCounter(&start);
 
-  while (hapticsThread) {
+  while (!stop.stop_requested()) {
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
 
@@ -277,6 +289,8 @@ void SenseThread() {
     // Move to next expected start time
     start.QuadPart += duration;
   }
+
+  AsyncFileWriter::Drain();
 }
 
 static void PollNextEvent(vr::VREvent_t *pEvent) {
@@ -367,8 +381,7 @@ static void PollNextEvent(vr::VREvent_t *pEvent) {
 void SenseController::Initialize() {
   DriverHostProxy::Instance()->AddEventHandler(PollNextEvent);
 
-  hapticsThread = new std::thread(SenseThread);
-  hapticsThread.load()->detach();
+  hapticsThread = new std::jthread(SenseThread);
 }
 
 void SenseController::Destroy() {
@@ -378,11 +391,6 @@ void SenseController::Destroy() {
   auto &rightController = SenseController::GetRightController();
   rightController.SetHandle(NULL, -1);
 
-  std::thread *hapticsThreadCopy = hapticsThread;
+  delete hapticsThread; // stoppt und wartet
   hapticsThread = nullptr;
-
-  if (hapticsThreadCopy->joinable()) {
-    hapticsThreadCopy->join();
-  }
-  delete hapticsThreadCopy;
 }

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -15,6 +14,9 @@ public static class VrLink
     static int _refs;
     static int _vrPid;          // vrserver, mit dem verbunden wurde (neu gestartet -> neu verbinden)
     static Timer _linger;
+    static int _quitPid;        // vrserver, der sich gerade beendet: bis er weg ist, nicht neu verbinden
+    /// <summary>SteamVR beendet sich: Nutzer (Tests, Messung) sollen abbrechen.</summary>
+    public static event Action Closing;
     const int LingerMs = 20000;
 
     static int VrServerPid()
@@ -28,6 +30,11 @@ public static class VrLink
         lock (Gate)
         {
             error = null;
+            if (_quitPid != 0)
+            {
+                if (VrServerPid() == _quitPid) { error = "SteamVR wird beendet."; return false; }
+                _quitPid = 0;
+            }
             if (_refs == 0 && OpenVR.Connected)
             {
                 // Ruhende Verbindung weiterverwenden – aber nur zum selben, noch laufenden SteamVR
@@ -39,7 +46,7 @@ public static class VrLink
                 error = "SteamVR hängt (Verbindungsdienst ausgefallen) – unter „System“ SteamVR neu starten.";
                 return false;
             }
-            if (_refs > 0) { _refs++; return true; }
+            if (_refs > 0 && OpenVR.Connected) { _refs++; return true; }
             if (OpenVR.Connect(SteamVr.OpenVrDll)) { _vrPid = VrServerPid(); _refs++; return true; }
             error = OpenVR.LastError;
             return false;
@@ -65,10 +72,21 @@ public static class VrLink
         lock (Gate) { _linger?.Dispose(); _linger = null; if (_refs == 0 && OpenVR.Connected) OpenVR.Disconnect(); }
     }
 
-    /// <summary>Ruhende Verbindung sofort trennen (z. B. bevor SteamVR beendet wird).</summary>
-    public static void DropIdle()
+    /// <summary>Meldet SteamVR, dass es sich beendet (bereits quittiert)?</summary>
+    public static bool PollQuit()
     {
-        lock (Gate) { if (_refs == 0 && OpenVR.Connected) OpenVR.Disconnect(); }
+        lock (Gate) return OpenVR.Connected && OpenVR.PollQuit();
+    }
+
+    /// <summary>SteamVR beendet sich (oder wird von uns beendet): Neuverbinden sperren, Nutzer abbrechen lassen,
+    /// dann ohne Nachlauf trennen. Auf dem UI-Thread aufrufen.</summary>
+    public static async Task Close()
+    {
+        lock (Gate) { _quitPid = VrServerPid(); OpenVR.Closing = OpenVR.Connected; }
+        Closing?.Invoke();
+        await Task.Run(DeviceMonitor.Release);
+        for (int i = 0; i < 20 && Volatile.Read(ref _refs) > 0; i++) await Task.Delay(100);
+        lock (Gate) OpenVR.Disconnect();
     }
 }
 
@@ -103,8 +121,7 @@ public static class VrConfig
             if (i > 0) Thread.Sleep(200);
             try
             {
-                using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                using var rd = new StreamReader(fs);
+                using var rd = new StreamReader(SteamVr.OpenShared(file));
                 var text = rd.ReadToEnd();
                 if (!string.IsNullOrWhiteSpace(text)) { Parse(text); return text; }
                 lastError = "Datei ist leer.";
@@ -293,6 +310,4 @@ public static class VrConfig
             catch { }
         }
     }
-
-    public static string F(double v, int digits = 1) => v.ToString("F" + digits, CultureInfo.GetCultureInfo("de-DE"));
 }

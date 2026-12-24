@@ -93,7 +93,7 @@ Alle Seiten: [docs/BEDIENUNG.md](docs/BEDIENUNG.md)
    nach `%LOCALAPPDATA%\Programs\PSVR2-Master-Toolkit` (keine Adminrechte) und legt Verknüpfungen an.
 3. Blockiert ein Virenscanner die EXE: ZIP entpacken und `Installieren.cmd` starten.
 
-Deinstallation: Startmenü → „PSVR2 Master Toolkit deinstallieren“. Sonys Treiberdateien werden exakt auf den Stand vor der Installation zurückgesetzt.
+Deinstallation: Startmenü → „PSVR2 Master Toolkit deinstallieren“. Sonys Treiberdateien werden auf den Stand vor der Installation zurückgesetzt; ein neuerer Sony-Treiber von Steam bleibt.
 Details: [`Installer/LIESMICH.txt`](Installer/LIESMICH.txt) und [docs/INSTALLER.md](docs/INSTALLER.md).
 
 ## Bedienung in Kürze
@@ -123,8 +123,8 @@ Desktop/            WPF-App (C#, .NET 11) – Projekt FramePacer.csproj, EXE: PS
   Pages/            Eine Klasse pro Menüseite
   Controls/         Eigene Steuerelemente (Ui, ZoneMap, ShapeEditor, Overlays …)
 Tests/              xUnit-Tests (76 Tests)
-OpenVRBridge.cs     Gemeinsame OpenVR-Anbindung (App + Konsolenversion)
-FoveatedModul/      C++: OpenVR-Proxy + OpenXR-Layer für Foveated Rendering, Testszenen
+OpenVRBridge.cs     OpenVR-Anbindung der App
+FoveatedModul/      C++: OpenVR-Proxy + OpenXR-Layer für Foveated Rendering
 mr-demo/            C++: Mixed-Reality-Demo + OpenXR-API-Layer (CMake)
 Toolkit-Eigenbau/   Build-Skript für den Eigenbau des PSVR2-Toolkit-Treibers
 Installer/          PowerShell-Installer (bauen, installieren, deinstallieren)

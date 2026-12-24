@@ -1,30 +1,26 @@
 using System.Diagnostics;
 using System.IO;
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using FramePacer.App.Controls;
 using FramePacer.Core;
-using static FramePacer.App.Pages.AllInOnePage;
 
 namespace FramePacer.App.Pages;
 
 /// <summary>Headset-Test: prueft alles, was sich an der PS VR2 am PC pruefen laesst – Anschluss (USB/Treiber), Sensoren (Kamera-/IMU-Raten,
 /// Naeherungssensor, IPD-Rad), Display und Bildausgabe, Vibration, Eye-Tracking (beide Augenkameras) und Kopf-Tracking.
 /// Gefuehrt mit Anweisungen am Bildschirm, in der Brille und per Sprache; am Ende eindeutig: Hardware / Software / Umgebung.</summary>
-public sealed class HeadsetTestPage : PageBase
+public sealed class HeadsetTestPage : TestPage
 {
     public override string Title => "Headset-Test";
     public override string Subtitle => "Alles an der Brille prüfen: Anschluss, Sensoren, Display, Vibration, Eye-Tracking, Tracking";
     public override string Icon => "";
 
-    sealed class Step { public string Name, Desc; public string State = "offen"; public List<Finding> Findings = new(); }
     sealed class Question { public int Step; public string Text; public string[] Options; public int Answer = -1; public Action<int> Resolve; }
 
-    List<Step> _steps = NewSteps();
-    static List<Step> NewSteps() => new()
+    protected override List<Step> NewSteps() => new()
     {
         new() { Name = "Anschluss & Sensoren", Desc = "USB-Teilgeräte, Treiber, Kamera- und Bewegungssensor-Raten" },
         new() { Name = "Annäherungssensor & Ruhelage", Desc = "Absetzen/Aufsetzen erkannt, Ruhe-Messung auf dem Tisch" },
@@ -36,47 +32,37 @@ public sealed class HeadsetTestPage : PageBase
         new() { Name = "Deine Beobachtungen", Desc = "kurze Fragen am Ende" },
     };
 
-    CancellationTokenSource _cts;
-    bool _done;
-    // Sprachansagen / Anweisungen in der Brille: gemeinsam fuer Gesamttest und Headset-Test, bleiben nach Neustart erhalten
-    static bool _voice { get => AppSettings.Current.TestVoice; set { AppSettings.Current.TestVoice = value; AppSettings.Current.Save(); } }
-    static bool _overlay { get => AppSettings.Current.TestOverlay; set { AppSettings.Current.TestOverlay = value; AppSettings.Current.Save(); } }
-    string _report, _eyePng;
+    protected override string Label => "Headset-Test";
+    protected override string FilePrefix => "Headsettest";
+    protected override string CardNote => "Ein Durchlauf – am Ende steht eindeutig, ob an der Brille etwas defekt ist.";
+    protected override string[] Intro => new[]
+    {
+        "Prüft alles, was sich an der PS VR2 am PC prüfen lässt – nacheinander, mit Anweisung in der Brille und per Sprache. Dauer ca. 4 Minuten.",
+        "Du brauchst: SteamVR läuft, die Brille in der Hand, einen Tisch zum Ablegen. Controller sind nicht nötig. Ändert nichts – liest nur Daten und misst.",
+    };
+    string _eyePng;
     readonly List<Question> _questions = new();
     TaskCompletionSource<bool> _answered;
-    readonly TextBlock _now = new() { FontSize = 22, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
-    readonly TextBlock _todo = new() { FontSize = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-    readonly TextBlock _state = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 8) };
-    HeadsetOverlay _hud;
     FieldOverlay _field;
     HmdProbe.Tail _tail;
     BitmapSource _eyeImage;
     bool _unlocked;   // Brille freigeschaltet (Jailbreak): Vibration und Kamerabilder verfuegbar
 
-    static void Detach(FrameworkElement e) { if (e.Parent is Panel p) p.Children.Remove(e); }
-
     // ================================================================ Oberflaeche
-    protected override void Build()
+    protected override void Abort() { _cts?.Cancel(); _answered?.TrySetResult(false); }
+    // Fragen am Ende brauchen SteamVR nicht mehr: beim Beenden von SteamVR nicht verwerfen
+    public override void OnSteamVrQuit() { if (_answered == null) Abort(); }
+    protected override string Verdict(Level lvl, string text) => lvl == Level.Bad ? text.Replace("HARDWARE-DEFEKT ERKANNT", "HARDWARE-DEFEKT AN DER BRILLE") : text;
+    protected override string ReportFooter => _eyePng != null ? "Bild der Augenkameras: " + Path.GetFileName(_eyePng) : null;
+    protected override void Reset() { _eyePng = null; _eyeImage = null; _questions.Clear(); _answered = null; _unlocked = false; }
+    protected override void Cleanup()
     {
-        bool busy = _cts != null;
-        Detach(_now); Detach(_todo); Detach(_state);
+        try { ToolkitApi.Rumble(0); } catch { }
+        _field?.Dispose(); _field = null; _answered = null;
+    }
 
-        var start = new StackPanel();
-        if (!busy)
-        {
-            start.Children.Add(Ui.Status(Level.Info, "Prüft alles, was sich an der PS VR2 am PC prüfen lässt – nacheinander, mit Anweisung in der Brille und per Sprache. Dauer ca. 4 Minuten."));
-            start.Children.Add(Ui.Status(Level.Info, "Du brauchst: SteamVR läuft, die Brille in der Hand, einen Tisch zum Ablegen. Controller sind nicht nötig. Ändert nichts – liest nur Daten und misst."));
-            start.Children.Add(Ui.Row("Sprachansagen", Ui.Switch(_voice ? "an" : "aus", _voice, v => { _voice = v; Refresh(); })));
-            start.Children.Add(Ui.Row("Anweisungen in der Brille", Ui.Switch(_overlay ? "an" : "aus", _overlay, v => { _overlay = v; Refresh(); })));
-            start.Children.Add(Ui.Buttons(Ui.Btn("Headset-Test starten", async (_, _) => await Run(), true)));
-        }
-        else
-        {
-            start.Children.Add(_now); start.Children.Add(_todo); start.Children.Add(_state);
-            start.Children.Add(Ui.Buttons(Ui.Btn("Abbrechen", (_, _) => { _cts?.Cancel(); _answered?.TrySetResult(false); })));
-        }
-        Add(Ui.Card(busy ? "Jetzt" : "Headset-Test", start, busy ? null : "Ein Durchlauf – am Ende steht eindeutig, ob an der Brille etwas defekt ist."));
-
+    protected override void AddBeforeSteps(bool busy)
+    {
         // ---- Fragen (am Ende, Brille abgesetzt)
         if (busy && _answered != null && !_answered.Task.IsCompleted && _questions.Count > 0)
         {
@@ -93,23 +79,10 @@ public sealed class HeadsetTestPage : PageBase
             q.Children.Add(Ui.Buttons(btn));
             Add(Ui.Card("Deine Beobachtungen", q));
         }
+    }
 
-        // ---- Fortschritt / Befunde
-        var list = new StackPanel();
-        foreach (var s in _steps)
-        {
-            var lvl = s.State == "läuft" ? Level.Warn : s.State == "übersprungen" ? Level.Info : s.Findings.Count == 0 ? Level.Info : LevelOf(Worst(s.Findings));
-            var head = $"{Glyph(s)}  {s.Name}" + (s.State == "offen" ? "  – " + s.Desc : s.State == "läuft" ? "  – läuft …" : "");
-            list.Children.Add(new TextBlock { Text = head, Style = Ui.S("H2"), FontSize = 15, Margin = new Thickness(0, 8, 0, 4), Foreground = Ui.LevelBrush(lvl == Level.Info && s.State != "offen" ? Level.Ok : lvl) });
-            foreach (var f in s.Findings)
-            {
-                list.Children.Add(Ui.Status(LevelOf(f.Cat), $"{CatText(f.Cat)}: {f.Text}"));
-                if (f.Beleg != null) list.Children.Add(Ui.Status(Level.Info, "    Beleg: " + f.Beleg));
-                if (f.Tun != null) list.Children.Add(Ui.Status(Level.Info, "    Zu tun: " + f.Tun));
-            }
-        }
-        Add(Ui.Card("Prüfungen", list));
-
+    protected override void AddAfterSteps()
+    {
         // ---- Augenkamera-Bild
         if (_eyeImage != null)
         {
@@ -118,34 +91,7 @@ public sealed class HeadsetTestPage : PageBase
             sp.Children.Add(Ui.Status(Level.Info, "So sehen die Infrarot-Kameras deine Augen (eine Bildhälfte je Auge). Beide Hälften sollten ein Auge mit Pupille zeigen."));
             Add(Ui.Card("Augenkameras", sp));
         }
-
-        // ---- Gesamturteil
-        if (_done && !busy)
-        {
-            var all = _steps.SelectMany(s => s.Findings).ToList();
-            var sp = new StackPanel();
-            var (lvl, text) = Overall(all);
-            if (lvl == Level.Bad) text = text.Replace("HARDWARE-DEFEKT ERKANNT", "HARDWARE-DEFEKT AN DER BRILLE");
-            sp.Children.Add(new TextBlock { Text = text, FontSize = 18, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Foreground = Ui.LevelBrush(lvl), Margin = new Thickness(0, 0, 0, 10) });
-            foreach (var c in new[] { Cat.Hardware, Cat.Software, Cat.Umgebung })
-            {
-                var fs = all.Where(f => f.Cat == c).ToList();
-                if (fs.Count == 0) continue;
-                sp.Children.Add(new TextBlock { Text = CatText(c), Style = Ui.S("H2"), Margin = new Thickness(0, 6, 0, 4) });
-                foreach (var f in fs) sp.Children.Add(Ui.Status(LevelOf(c), f.Text + (f.Tun != null ? " → " + f.Tun : "")));
-            }
-            if (_report != null)
-                sp.Children.Add(Ui.Buttons(Ui.Btn("Bericht öffnen", (_, _) => Process.Start(new ProcessStartInfo(_report) { UseShellExecute = true })),
-                                           Ui.Btn("Ordner öffnen", (_, _) => Process.Start(new ProcessStartInfo(Path.GetDirectoryName(_report)) { UseShellExecute = true }))));
-            Add(Ui.Card("Ergebnis", sp));
-        }
     }
-
-    static string Glyph(Step s) => s.State switch
-    {
-        "läuft" => "⏳", "übersprungen" => "⏭", "offen" => "○",
-        _ => Worst(s.Findings) switch { Cat.Hardware => "🔧", Cat.Software => "⚙", Cat.Umgebung => "💡", _ => "✓" },
-    };
 
     // ================================================================ Anweisungen
     void Tell(string now, string todo, string state = null, Level lvl = Level.Info, bool hud = false, string speak = null)
@@ -153,7 +99,7 @@ public sealed class HeadsetTestPage : PageBase
         Dispatcher.BeginInvoke(() =>
         {
             _now.Text = now; _todo.Text = todo ?? ""; _state.Text = state ?? ""; _state.Foreground = Ui.LevelBrush(lvl);
-            if (_overlay)
+            if (_overlay && _cts != null)
             {
                 if (hud) { _field?.Hide(); _hud ??= new HeadsetOverlay(); _hud.Show(now, todo, state, lvl); }
                 else _hud?.Hide();
@@ -171,8 +117,6 @@ public sealed class HeadsetTestPage : PageBase
     });
     void FieldOff() => Dispatcher.Invoke(() => _field?.Hide());
 
-    void SetStep(int i, string state) => Dispatcher.Invoke(() => { _steps[i].State = state; Refresh(); });
-    void AddF(int i, Finding f) => Dispatcher.Invoke(() => { _steps[i].Findings.Add(f); Refresh(); });
     void Ask(int step, string text, string[] options, Action<int> resolve) => _questions.Add(new Question { Step = step, Text = text, Options = options, Resolve = resolve });
 
     void Wait(double seconds, CancellationToken ct, Action<double> tick = null)
@@ -182,28 +126,7 @@ public sealed class HeadsetTestPage : PageBase
     }
 
     // ================================================================ Ablauf
-    async Task Run()
-    {
-        _steps = NewSteps(); _done = false; _report = null; _eyePng = null; _eyeImage = null; _questions.Clear(); _answered = null; _unlocked = false;
-        _cts = new CancellationTokenSource();
-        Refresh();
-        var ct = _cts.Token;
-        try { await Task.Run(() => RunCore(ct), ct); }
-        catch (OperationCanceledException) { AppLog.Info("Headset-Test abgebrochen."); }
-        catch (Exception ex) { AppLog.Bad("Headset-Test: " + ex.Message); MessageBox.Show(ex.Message, "PSVR2 Master Toolkit", MessageBoxButton.OK, MessageBoxImage.Warning); }
-        finally
-        {
-            try { ToolkitApi.Rumble(0); } catch { }
-            _hud?.Dispose(); _hud = null; _field?.Dispose(); _field = null;
-            _cts.Dispose(); _cts = null; _done = true; _answered = null;
-            try { _report = WriteReport(); } catch (Exception ex) { AppLog.Warn("Bericht nicht gespeichert: " + ex.Message); }
-            var (lvl, text) = Overall(_steps.SelectMany(s => s.Findings).ToList());
-            AppLog.Add(lvl, "Headset-Test: " + text);
-            Refresh();
-        }
-    }
-
-    void RunCore(CancellationToken ct)
+    protected override void RunCore(CancellationToken ct)
     {
         if (_voice) Speech.Say("Headset-Test startet. Ich sage dir bei jedem Schritt, was zu tun ist.", true);
 
@@ -659,35 +582,5 @@ public sealed class HeadsetTestPage : PageBase
         else AddF(6, new(Cat.Umgebung, "Kopf-Tracking geht beim Umsehen verloren.", beleg,
             "Licht einschalten, Kameras vorne reinigen, Spiegel/Fenster abdecken. Bleibt es bei gutem Licht: Kamera-Test (Seite Controller) zeigt, ob eine Kamera schwächer ist."));
         SetStep(6, "fertig");
-    }
-
-    static double Avg(IEnumerable<double> v) { var l = v.Where(x => !double.IsNaN(x)).ToList(); return l.Count == 0 ? double.NaN : l.Average(); }
-    static string Fmt(double v) => double.IsNaN(v) ? "–" : v.ToString("F2");
-
-    string WriteReport()
-    {
-        var dir = Path.Combine(Paths.Root, "Berichte"); Directory.CreateDirectory(dir);
-        var file = Path.Combine(dir, $"Headsettest_{DateTime.Now:yyyy-MM-dd_HH-mm}.txt");
-        var sb = new StringBuilder();
-        var all = _steps.SelectMany(s => s.Findings).ToList();
-        sb.AppendLine($"PSVR2 Master Toolkit – Headset-Test vom {DateTime.Now:dd.MM.yyyy HH:mm}");
-        sb.AppendLine("© 2026 U.Meder – PSVR2 Master Toolkit");
-        sb.AppendLine(new string('=', 60));
-        sb.AppendLine(Overall(all).Item2);
-        sb.AppendLine();
-        foreach (var s in _steps)
-        {
-            sb.AppendLine($"[{s.State}] {s.Name}");
-            foreach (var f in s.Findings)
-            {
-                sb.AppendLine($"   {CatText(f.Cat)}: {f.Text}");
-                if (f.Beleg != null) sb.AppendLine($"      Beleg: {f.Beleg}");
-                if (f.Tun != null) sb.AppendLine($"      Zu tun: {f.Tun}");
-            }
-            sb.AppendLine();
-        }
-        if (_eyePng != null) sb.AppendLine("Bild der Augenkameras: " + Path.GetFileName(_eyePng));
-        File.WriteAllText(file, sb.ToString(), Encoding.UTF8);
-        return file;
     }
 }

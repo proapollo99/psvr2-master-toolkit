@@ -1,8 +1,5 @@
 using System.Diagnostics;
-using System.IO;
-using System.Text;
 using System.Windows;
-using System.Windows.Controls;
 using FramePacer.App.Controls;
 using FramePacer.Core;
 
@@ -11,25 +8,13 @@ namespace FramePacer.App.Pages;
 /// <summary>Gesamttest: ein Knopf – alle Pruefungen der App nacheinander, mit Anweisungen am Bildschirm, in der Brille
 /// und per Sprache. Jede Pruefung wird eindeutig eingeordnet: in Ordnung / Software-Einstellung / Hardware / Umgebung,
 /// mit Beleg. "Hardware" nur nach Gegenprobe.</summary>
-public sealed class AllInOnePage : PageBase
+public sealed class AllInOnePage : TestPage
 {
     public override string Title => "Gesamttest";
     public override string Subtitle => "Ein Knopf: alle Prüfungen nacheinander – mit klarem Ergebnis, ob etwas defekt ist";
     public override string Icon => "";
 
-    // ---------------------------------------------------------------- Ergebnisse
-    public enum Cat { Ok, Software, Hardware, Umgebung, Hinweis, NichtGeprueft }
-    public sealed record Finding(Cat Cat, string Text, string Beleg = null, string Tun = null);
-
-    sealed class Step
-    {
-        public string Name, Desc;
-        public string State = "offen";   // offen, läuft, fertig, übersprungen
-        public List<Finding> Findings = new();
-    }
-
-    List<Step> _steps = NewSteps();
-    static List<Step> NewSteps() => new()
+    protected override List<Step> NewSteps() => new()
     {
         new() { Name = "PC & SteamVR", Desc = "SteamVR-Dienst, Windows, NVIDIA, Toolkit, Bluetooth" },
         new() { Name = "Brille", Desc = "Verbindung, Tracking, Eye-Tracking" },
@@ -39,104 +24,18 @@ public sealed class AllInOnePage : PageBase
         new() { Name = "Leistung", Desc = "nur wenn ein Spiel läuft" },
     };
 
-    CancellationTokenSource _cts;
-    bool _done;
-    // Sprachansagen / Anweisungen in der Brille: gemeinsam fuer Gesamttest und Headset-Test, bleiben nach Neustart erhalten
-    static bool _voice { get => AppSettings.Current.TestVoice; set { AppSettings.Current.TestVoice = value; AppSettings.Current.Save(); } }
-    static bool _overlay { get => AppSettings.Current.TestOverlay; set { AppSettings.Current.TestOverlay = value; AppSettings.Current.Save(); } }
-    string _report;
-    readonly TextBlock _now = new() { FontSize = 22, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
-    readonly TextBlock _todo = new() { FontSize = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-    readonly TextBlock _state = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 8) };
-    readonly ZoneMap _map = new() { Height = 260, Margin = new Thickness(0, 4, 0, 8) };
-    HeadsetOverlay _hud;
-
-    static void Detach(FrameworkElement e) { if (e.Parent is Panel p) p.Children.Remove(e); }
-
-    protected override void Build()
+    protected override string Label => "Gesamttest";
+    protected override string FilePrefix => "Gesamttest";
+    protected override string CardNote => "Ein Durchlauf – am Ende steht eindeutig, ob etwas defekt ist und was zu tun ist.";
+    protected override string[] Intro => new[]
     {
-        bool busy = _cts != null;
-        Detach(_now); Detach(_todo); Detach(_state); Detach(_map);
-
-        // ---- Start
-        var start = new StackPanel();
-        if (!busy)
-        {
-            start.Children.Add(Ui.Status(Level.Info, "Prüft alles nacheinander: PC & SteamVR → Brille → Controller → Kameras (4 Bereiche) → Controller-Verbindung → Leistung (nur mit laufendem Spiel). Dauer ca. 3–4 Minuten."));
-            start.Children.Add(Ui.Status(Level.Info, "Was du gerade tun musst, steht hier groß, wird in der Brille eingeblendet und angesagt. Du brauchst: SteamVR läuft, Brille in Reichweite, beide Controller."));
-            start.Children.Add(Ui.Row("Sprachansagen", Ui.Switch(_voice ? "an" : "aus", _voice, v => { _voice = v; Refresh(); })));
-            start.Children.Add(Ui.Row("Anweisungen in der Brille", Ui.Switch(_overlay ? "an" : "aus", _overlay, v => { _overlay = v; Refresh(); })));
-            start.Children.Add(Ui.Buttons(Ui.Btn("Gesamttest starten", async (_, _) => await Run(), true, "Ändert nichts – liest nur Daten und misst")));
-        }
-        else
-        {
-            start.Children.Add(_now); start.Children.Add(_todo); start.Children.Add(_state);
-            if (_map.Visibility == Visibility.Visible) start.Children.Add(_map);
-            start.Children.Add(Ui.Buttons(Ui.Btn("Abbrechen", (_, _) => _cts?.Cancel())));
-        }
-        Add(Ui.Card(busy ? "Jetzt" : "Gesamttest", start, busy ? null : "Ein Durchlauf – am Ende steht eindeutig, ob etwas defekt ist und was zu tun ist."));
-
-        // ---- Fortschritt / Befunde
-        var list = new StackPanel();
-        foreach (var s in _steps)
-        {
-            var lvl = s.State == "läuft" ? Level.Warn : s.State == "übersprungen" ? Level.Info : s.Findings.Count == 0 ? Level.Info : LevelOf(Worst(s.Findings));
-            var head = $"{Glyph(s)}  {s.Name}" + (s.State == "offen" ? "  – " + s.Desc : s.State == "läuft" ? "  – läuft …" : "");
-            list.Children.Add(new TextBlock { Text = head, Style = Ui.S("H2"), FontSize = 15, Margin = new Thickness(0, 8, 0, 4), Foreground = Ui.LevelBrush(lvl == Level.Info && s.State != "offen" ? Level.Ok : lvl) });
-            foreach (var f in s.Findings)
-            {
-                list.Children.Add(Ui.Status(LevelOf(f.Cat), $"{CatText(f.Cat)}: {f.Text}"));
-                if (f.Beleg != null) list.Children.Add(Ui.Status(Level.Info, "    Beleg: " + f.Beleg));
-                if (f.Tun != null) list.Children.Add(Ui.Status(Level.Info, "    Zu tun: " + f.Tun));
-            }
-        }
-        Add(Ui.Card("Prüfungen", list));
-
-        // ---- Gesamturteil
-        if (_done && !busy)
-        {
-            var all = _steps.SelectMany(s => s.Findings).ToList();
-            var sp = new StackPanel();
-            var (lvl, text) = Overall(all);
-            sp.Children.Add(new TextBlock { Text = text, FontSize = 18, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Foreground = Ui.LevelBrush(lvl), Margin = new Thickness(0, 0, 0, 10) });
-            foreach (var c in new[] { Cat.Hardware, Cat.Software, Cat.Umgebung })
-            {
-                var fs = all.Where(f => f.Cat == c).ToList();
-                if (fs.Count == 0) continue;
-                sp.Children.Add(new TextBlock { Text = CatText(c), Style = Ui.S("H2"), Margin = new Thickness(0, 6, 0, 4) });
-                foreach (var f in fs) sp.Children.Add(Ui.Status(LevelOf(c), f.Text + (f.Tun != null ? " → " + f.Tun : "")));
-            }
-            if (_report != null)
-                sp.Children.Add(Ui.Buttons(Ui.Btn("Bericht öffnen", (_, _) => Process.Start(new ProcessStartInfo(_report) { UseShellExecute = true })),
-                                           Ui.Btn("Ordner öffnen", (_, _) => Process.Start(new ProcessStartInfo(Path.GetDirectoryName(_report)) { UseShellExecute = true }))));
-            Add(Ui.Card("Ergebnis", sp));
-        }
-    }
-
-    static string Glyph(Step s) => s.State switch
-    {
-        "läuft" => "⏳",
-        "übersprungen" => "⏭",
-        "offen" => "○",
-        _ => Worst(s.Findings) switch { Cat.Hardware => "🔧", Cat.Software => "⚙", Cat.Umgebung => "💡", _ => "✓" },
+        "Prüft alles nacheinander: PC & SteamVR → Brille → Controller → Kameras (4 Bereiche) → Controller-Verbindung → Leistung (nur mit laufendem Spiel). Dauer ca. 3–4 Minuten.",
+        "Was du gerade tun musst, steht hier groß, wird in der Brille eingeblendet und angesagt. Du brauchst: SteamVR läuft, Brille in Reichweite, beide Controller.",
     };
-    internal static Cat Worst(List<Finding> f) => f.Count == 0 ? Cat.Ok : f.Any(x => x.Cat == Cat.Hardware) ? Cat.Hardware : f.Any(x => x.Cat == Cat.Software) ? Cat.Software : f.Any(x => x.Cat == Cat.Umgebung) ? Cat.Umgebung : f.Any(x => x.Cat == Cat.NichtGeprueft) ? Cat.NichtGeprueft : Cat.Ok;
-    internal static Level LevelOf(Cat c) => c switch { Cat.Ok => Level.Ok, Cat.Hardware => Level.Bad, Cat.Software => Level.Warn, Cat.Umgebung => Level.Warn, _ => Level.Info };
-    internal static string CatText(Cat c) => c switch { Cat.Ok => "In Ordnung", Cat.Software => "Software/Einstellung", Cat.Hardware => "HARDWARE", Cat.Umgebung => "Umgebung", Cat.Hinweis => "Hinweis", _ => "Nicht geprüft" };
-
-    internal static (Level, string) Overall(List<Finding> all)
-    {
-        var hw = all.Where(f => f.Cat == Cat.Hardware).ToList();
-        var sw = all.Where(f => f.Cat == Cat.Software).ToList();
-        var ng = all.Where(f => f.Cat == Cat.NichtGeprueft).ToList();
-        if (hw.Count > 0) return (Level.Bad, $"HARDWARE-DEFEKT ERKANNT: {string.Join("; ", hw.Select(h => h.Text))}");
-        if (sw.Count > 0) return (Level.Warn, $"Keine defekte Hardware gefunden. {sw.Count} Software-/Einstellungs-Punkt(e) – siehe unten, jeweils mit Lösung.");
-        // "Kein Spiel lief" ist kein Mangel – nur echte Luecken (Brille nicht auf, Controller fehlt) zaehlen als offen
-        var real = ng.Where(f => !f.Text.StartsWith("Kein Spiel läuft")).ToList();
-        if (real.Count > 0) return (Level.Warn, $"Keine Defekte gefunden – aber {real.Count} Prüfung(en) konnten nicht laufen (siehe Liste).");
-        if (ng.Count > 0) return (Level.Ok, "Alles in Ordnung – keine defekte Hardware, keine falschen Einstellungen. (Leistung nicht gemessen, weil kein Spiel lief.)");
-        return (Level.Ok, "Alles in Ordnung – keine defekte Hardware, keine falschen Einstellungen.");
-    }
+    protected override string StartTip => "Ändert nichts – liest nur Daten und misst";
+    readonly ZoneMap _map = new() { Height = 260, Margin = new Thickness(0, 4, 0, 8) };
+    protected override FrameworkElement[] Live => _map.Visibility == Visibility.Visible ? new FrameworkElement[] { _now, _todo, _state, _map } : base.Live;
+    protected override void Reset() => _map.Visibility = Visibility.Collapsed;
 
     // ---------------------------------------------------------------- Anweisungen (Bildschirm, Brille, Sprache)
     void Tell(string now, string todo, string state = null, Level stateLevel = Level.Info, CameraZoneTest.Progress map = null, bool hud = false, string speak = null)
@@ -148,7 +47,7 @@ public sealed class AllInOnePage : PageBase
             bool showMap = map != null;
             if ((_map.Visibility == Visibility.Visible) != showMap) { _map.Visibility = showMap ? Visibility.Visible : Visibility.Collapsed; Refresh(); }
             if (map != null) _map.Show(map);
-            if (_overlay)
+            if (_overlay && _cts != null)   // nach Testende keine neue Tafel anlegen
             {
                 if (hud) { _hud ??= new HeadsetOverlay(); _hud.Show(now, todo, state, stateLevel, map); }
                 else _hud?.Hide();
@@ -157,35 +56,8 @@ public sealed class AllInOnePage : PageBase
         if (speak != null && _voice) Speech.Say(speak, true);
     }
 
-    void SetStep(int i, string state) => Dispatcher.Invoke(() => { _steps[i].State = state; Refresh(); });
-    void AddF(int i, Finding f) => Dispatcher.Invoke(() => { _steps[i].Findings.Add(f); Refresh(); });
-
     // ---------------------------------------------------------------- Ablauf
-    async Task Run()
-    {
-        _steps = NewSteps(); _done = false; _report = null;
-        _cts = new CancellationTokenSource();
-        _map.Visibility = Visibility.Collapsed;
-        Refresh();
-        var ct = _cts.Token;
-        try
-        {
-            await Task.Run(() => RunCore(ct), ct);
-        }
-        catch (OperationCanceledException) { AppLog.Info("Gesamttest abgebrochen."); }
-        catch (Exception ex) { AppLog.Bad("Gesamttest: " + ex.Message); MessageBox.Show(ex.Message, "PSVR2 Master Toolkit", MessageBoxButton.OK, MessageBoxImage.Warning); }
-        finally
-        {
-            _hud?.Dispose(); _hud = null;
-            _cts.Dispose(); _cts = null; _done = true;
-            try { _report = WriteReport(); } catch (Exception ex) { AppLog.Warn("Bericht nicht gespeichert: " + ex.Message); }
-            var (lvl, text) = Overall(_steps.SelectMany(s => s.Findings).ToList());
-            AppLog.Add(lvl, "Gesamttest: " + text);
-            Refresh();
-        }
-    }
-
-    void RunCore(CancellationToken ct)
+    protected override void RunCore(CancellationToken ct)
     {
         if (_voice) Speech.Say("Gesamttest startet. Ich sage dir bei jedem Schritt, was zu tun ist.", true);
 
@@ -288,8 +160,8 @@ public sealed class AllInOnePage : PageBase
                 var again = RunCamera(new[] { bad[0] }, ct);
                 var z1 = cam.Zones.First(z => z.Name == bad[0]); var z2 = again.Zones.First(z => z.Name == bad[0]);
                 var others = cam.Zones.Where(z => z.Name != "Mitte" && z.Name != bad[0] && z.Samples > 0).ToList();
-                double oPct = others.Count > 0 ? others.Average(z => z.TrackedPct) : 100;
-                bool confirmed = z2.Samples >= 300 && (z2.TrackedPct < oPct - 5 && z2.TrackedPct < 95 || (!double.IsNaN(z2.JitterMm) && z2.JitterMm > 0.5 && z2.JitterMm > 2.5 * Avg(others.Select(o => o.JitterMm))));
+                var (pctBad, jitBad, oPct, _) = CameraZoneTest.Compare(z2, others);
+                bool confirmed = z2.Samples >= 300 && (pctBad || jitBad);
                 if (confirmed) AddF(3, new(Cat.Hardware, $"Kamera „{bad[0]}“ der Brille trackt schlechter als die anderen drei.",
                     $"1. Messung {z1.TrackedPct:F0} %, Gegenprobe {z2.TrackedPct:F0} % (andere Ecken ~{oPct:F0} %), Unruhe {Fmt(z2.JitterMm)} mm",
                     "Diese Kamera vorne an der Brille reinigen und den Test wiederholen. Bleibt das Ergebnis: Kamera defekt (Service/Garantie)."));
@@ -418,9 +290,8 @@ public sealed class AllInOnePage : PageBase
         if (corners.Count < 4) return bad;
         foreach (var z in corners)
         {
-            var o = corners.Where(x => x != z).ToList();
-            double oPct = o.Average(x => x.TrackedPct), oJit = Avg(o.Select(x => x.JitterMm));
-            if ((z.TrackedPct < oPct - 5 && z.TrackedPct < 95) || (!double.IsNaN(z.JitterMm) && !double.IsNaN(oJit) && z.JitterMm > 2.5 * oJit && z.JitterMm > 0.5)) bad.Add(z.Name);
+            var (pctBad, jitBad, _, _) = CameraZoneTest.Compare(z, corners.Where(x => x != z));
+            if (pctBad || jitBad) bad.Add(z.Name);
         }
         return bad;
     }
@@ -459,34 +330,5 @@ public sealed class AllInOnePage : PageBase
         }
         else yield return cs[0].TrackedPct >= 95 ? new(Cat.Ok, $"Tracking {cs[0].Name}: {cs[0].TrackedPct:F1} %.") : new(Cat.Hinweis, $"Tracking {cs[0].Name}: {cs[0].TrackedPct:F1} % – nur ein Controller, kein Vergleich möglich.");
         if (r.SyncRestarts > 0) yield return new(Cat.Hinweis, $"LED-Sync des Toolkits hat {r.SyncRestarts}× neu eingeregelt" + (r.JumpsAfterSync > 0 ? $", {r.JumpsAfterSync} Sprünge kurz danach (Toolkit, keine Hardware)." : "."));
-    }
-
-    static double Avg(IEnumerable<double> v) { var l = v.Where(x => !double.IsNaN(x)).ToList(); return l.Count == 0 ? double.NaN : l.Average(); }
-    static string Fmt(double v) => double.IsNaN(v) ? "–" : v.ToString("F2");
-
-    string WriteReport()
-    {
-        var dir = Path.Combine(Paths.Root, "Berichte"); Directory.CreateDirectory(dir);
-        var file = Path.Combine(dir, $"Gesamttest_{DateTime.Now:yyyy-MM-dd_HH-mm}.txt");
-        var sb = new StringBuilder();
-        var all = _steps.SelectMany(s => s.Findings).ToList();
-        sb.AppendLine($"PSVR2 Master Toolkit – Gesamttest vom {DateTime.Now:dd.MM.yyyy HH:mm}");
-        sb.AppendLine("© 2026 U.Meder – PSVR2 Master Toolkit");
-        sb.AppendLine(new string('=', 60));
-        sb.AppendLine(Overall(all).Item2);
-        sb.AppendLine();
-        foreach (var s in _steps)
-        {
-            sb.AppendLine($"[{s.State}] {s.Name}");
-            foreach (var f in s.Findings)
-            {
-                sb.AppendLine($"   {CatText(f.Cat)}: {f.Text}");
-                if (f.Beleg != null) sb.AppendLine($"      Beleg: {f.Beleg}");
-                if (f.Tun != null) sb.AppendLine($"      Zu tun: {f.Tun}");
-            }
-            sb.AppendLine();
-        }
-        File.WriteAllText(file, sb.ToString(), Encoding.UTF8);
-        return file;
     }
 }

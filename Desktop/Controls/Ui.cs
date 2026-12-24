@@ -67,6 +67,12 @@ public static class Ui
         return g;
     }
 
+    /// <summary>Behaltene Elemente vor dem Neuaufbau vom alten Panel loesen.</summary>
+    public static void Detach(params FrameworkElement[] items)
+    {
+        foreach (var e in items) if (e.Parent is Panel p) p.Children.Remove(e);
+    }
+
     public static WrapPanel Buttons(params UIElement[] items)
     {
         var w = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
@@ -86,15 +92,13 @@ public static class Ui
     public static StackPanel Segments(string group, IEnumerable<(string text, object tag)> options, object selected, Action<object> changed)
     {
         var sp = new StackPanel { Orientation = Orientation.Horizontal };
+        var name = group + Guid.NewGuid();   // eigene Gruppe je Panel
         foreach (var (text, tag) in options)
         {
-            var r = new RadioButton { Content = text, Tag = tag, GroupName = group + Guid.NewGuid(), Style = S("Segment"), IsChecked = Equals(tag, selected) };
+            var r = new RadioButton { Content = text, Tag = tag, GroupName = name, Style = S("Segment"), IsChecked = Equals(tag, selected) };
             r.Checked += (_, _) => changed(tag);
             sp.Children.Add(r);
         }
-        // gemeinsame Gruppe je Panel
-        var name = group + Guid.NewGuid();
-        foreach (RadioButton r in sp.Children) r.GroupName = name;
         return sp;
     }
 

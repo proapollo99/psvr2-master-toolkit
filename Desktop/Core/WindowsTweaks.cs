@@ -6,7 +6,7 @@ namespace FramePacer.Core;
 /// <summary>Windows-Bremsen: Game DVR, Spielmodus, USB-Energiesparen (ueber die Energie-API, kein powercfg).</summary>
 public static class WindowsTweaks
 {
-    // Feldnamen wie in der Konsolenversion (windows.json bleibt austauschbar)
+    // Feldnamen nicht aendern: vorhandene windows.json-Sicherungen bleiben lesbar
     public sealed class State
     {
         public int? GameDVR_Enabled { get; set; }

@@ -31,12 +31,11 @@ public static class DeviceMonitor
         if (!SteamVr.Running || SteamVr.NamespaceBroken)
         {
             ReleaseCore();
-            var why = SteamVr.Running ? "SteamVR hängt" : "SteamVR beendet";
-            return new(DeviceInfo.Off("Brille", why), DeviceInfo.Off("Links", why), DeviceInfo.Off("Rechts", why));
+            return AllOff(SteamVr.Running ? "SteamVR hängt" : "SteamVR beendet");
         }
         if (!_held)
         {
-            if (!VrLink.Acquire(out var err)) { var w = "keine Verbindung zu SteamVR"; return new(DeviceInfo.Off("Brille", w), DeviceInfo.Off("Links", w), DeviceInfo.Off("Rechts", w)); }
+            if (!VrLink.Acquire(out _)) return AllOff("keine Verbindung zu SteamVR");
             _held = true;
         }
         try
@@ -69,10 +68,11 @@ public static class DeviceMonitor
         catch (Exception ex)
         {
             ReleaseCore();
-            var w = "Fehler: " + ex.Message;
-            return new(DeviceInfo.Off("Brille", w), DeviceInfo.Off("Links", w), DeviceInfo.Off("Rechts", w));
+            return AllOff("Fehler: " + ex.Message);
         }
     }
+
+    static DeviceSnapshot AllOff(string why) => new(DeviceInfo.Off("Brille", why), DeviceInfo.Off("Links", why), DeviceInfo.Off("Rechts", why));
 
     static DeviceInfo Read(string name, uint i, DevicePose p, bool battery)
     {

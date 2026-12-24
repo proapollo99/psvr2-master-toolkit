@@ -172,14 +172,6 @@ public sealed class TuningPage : PageBase
         }, b as Button))));
     }
 
-    /// <summary>Segmentwahl, die auch einen eigenen (nicht aufgefuehrten) Wert anzeigt.</summary>
-    static StackPanel Seg(string group, (string, object)[] opts, int current, Action<object> changed)
-    {
-        var list = opts.ToList();
-        if (!list.Any(o => (int)o.Item2 == current)) list.Add(($"eigener Wert ({current})", current));
-        return Ui.Segments(group, list, current, changed);
-    }
-
     // Vorschau und Testimpuls gebuendelt senden: hoechstens alle 0,4 s, immer mit dem neuesten Stand
     DispatcherTimer _testTimer;
     static readonly Dictionary<string, JsonNode> _draft = new(), _saved = new();
@@ -228,9 +220,10 @@ public sealed class TuningPage : PageBase
         {
             var f = Path.Combine(SteamVr.SteamPath, "logs", "vrserver.txt");
             if (!File.Exists(f)) return false;
-            using var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var r = new StreamReader(fs);
-            return r.ReadToEnd().Contains(text);
+            // Startmeldung steht vorn: zeilenweise und beim ersten Treffer aufhoeren
+            using var r = new StreamReader(SteamVr.OpenShared(f));
+            while (r.ReadLine() is { } l) if (l.Contains(text)) return true;
+            return false;
         }
         catch { return false; }
     }

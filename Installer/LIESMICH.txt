@@ -34,10 +34,12 @@ WENN STEAM DIE PS VR2-APP AKTUALISIERT
 
 DEINSTALLIEREN
   Startmenü → „PSVR2 Master Toolkit deinstallieren“ (oder Deinstallieren.cmd im Installationsordner).
-  Die Treiberdateien der PlayStation VR2 App werden exakt auf den Stand vor der Installation zurückgesetzt.
+  Die Treiberdateien der PlayStation VR2 App werden auf den Stand vor der Installation zurückgesetzt.
+  Hat Steam inzwischen einen neueren Sony-Treiber eingesetzt, bleibt dieser. Foveated-Module in Spielen werden entfernt.
 
 COPYRIGHT
-  © 2026 U.Meder – PSVR2 Master Toolkit. Alle Rechte an der App liegen bei U.Meder.
+  © 2026 U.Meder – PSVR2 Master Toolkit. Eigener Code unter der MIT-Lizenz (siehe LICENSE.txt):
+  Nutzen, Ändern und Weitergeben ist erlaubt, solange der Lizenztext mit Urheberangabe erhalten bleibt.
 
 LIZENZEN
   PSVR2 Toolkit: MIT-Lizenz, BnuuySolutions und Mitwirkende (siehe Toolkit-Eigenbau\LICENSE-PSVR2Toolkit.txt).

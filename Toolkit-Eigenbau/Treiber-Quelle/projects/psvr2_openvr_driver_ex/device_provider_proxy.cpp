@@ -29,6 +29,8 @@ namespace psvr2_toolkit {
 
 DeviceProviderProxy *DeviceProviderProxy::m_pInstance = nullptr;
 
+static bool g_supportedDll = false;
+
 DeviceProviderProxy::DeviceProviderProxy() : m_initOnce(false), m_pDeviceProvider(nullptr) {}
 
 DeviceProviderProxy *DeviceProviderProxy::Instance() {
@@ -47,6 +49,13 @@ vr::EVRInitError DeviceProviderProxy::Init(vr::IVRDriverContext *pDriverContext)
 #endif
 
   VR_INIT_SERVER_DRIVER_CONTEXT(pDriverContext);
+
+  // Unknown Sony DLL: patch nothing and pass everything through.
+  g_supportedDll = HmdDriverLoader::Instance()->IsSupportedDll();
+  if (!g_supportedDll) {
+    Util::DriverLog("Sonys Treiber hat die falsche SHA-256: Toolkit bleibt aus, nichts wird gepatcht.");
+    return m_pDeviceProvider->Init(pDriverContext);
+  }
 
   if (!m_initOnce) {
     InitOnce();
@@ -73,6 +82,12 @@ vr::EVRInitError DeviceProviderProxy::Init(vr::IVRDriverContext *pDriverContext)
 }
 
 void DeviceProviderProxy::Cleanup() {
+  if (!g_supportedDll) {
+    m_pDeviceProvider->Cleanup();
+    VR_CLEANUP_SERVER_DRIVER_CONTEXT();
+    return;
+  }
+
   SenseController::Destroy(); // immer: LED-Tracking-Reset laeuft im selben Thread
 
   CommandThread::Stop();
@@ -90,7 +105,9 @@ const char *const *DeviceProviderProxy::GetInterfaceVersions() { return m_pDevic
 
 void DeviceProviderProxy::RunFrame() {
   m_pDeviceProvider->RunFrame();
-  FourCameras::RunFrame();
+  if (g_supportedDll) {
+    FourCameras::RunFrame();
+  }
 }
 
 bool DeviceProviderProxy::ShouldBlockStandbyMode() { return m_pDeviceProvider->ShouldBlockStandbyMode(); }

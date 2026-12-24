@@ -191,7 +191,8 @@ void HeadClick::OnHmdPose(const vr::DriverPose_t &pose) {
   const TuningSettings s = ControllerTuning::Settings();
 
   GazeController *virt = GazeController::Instance();
-  const GazeController::Others others = virt->OthersConnected(now);
+  // Geraeteabfrage nur, wenn eine Blick-Option an ist
+  const GazeController::Others others = s.dwellClick || s.blinkOn ? virt->OthersConnected(now) : GazeController::Others{};
   g_realControllers = others.real;
   const bool released = Released();
   const bool tracking = pose.poseIsValid && pose.result == vr::TrackingResult_Running_OK;

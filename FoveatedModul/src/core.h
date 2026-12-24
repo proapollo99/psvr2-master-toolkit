@@ -31,7 +31,7 @@ void SetRecommendedSize(uint32_t w, uint32_t h);
 // Augenbild-Zuordnung, wenn sie exakt bekannt ist (OpenXR): Textur -> Layout
 enum class Layout : int { LeftEye = 0, RightEye = 1, SideBySide = 2, Array = 3 };
 void RegisterEyeResource(void* resource, Layout layout);
-void ClearEyeResources();
+void ForgetEyeResource(void* resource);
 
 // Startet Blickdaten und installiert die Grafik-Hooks (idempotent).
 // api: 0 = automatisch (geladene DLLs), 11 = D3D11, 12 = D3D12

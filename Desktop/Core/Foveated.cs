@@ -163,11 +163,17 @@ public static class Foveated
     static void SaveXr(IEnumerable<string> apps) =>
         File.WriteAllLines(XrApps, new[] { "# Programme (exe-Name), fuer die der OpenXR-Layer aktiv ist" }.Concat(apps.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(a => a)));
 
-    public static void AllowXr(string exe)
+    /// <summary>Vor jeder Freigabe eines Programms: Anti-Cheat und 32 Bit werden abgelehnt.</summary>
+    public static void RequireSafe(string exe)
     {
         var ac = FindAntiCheat(Path.GetDirectoryName(exe));
         if (ac.Count > 0) throw new InvalidOperationException($"Anti-Cheat gefunden ({string.Join(", ", ac)}) – Freigabe abgelehnt, sonst droht eine Sperre.");
         if (!Is64Bit(exe)) throw new InvalidOperationException("32-Bit-Programm – nicht unterstützt.");
+    }
+
+    public static void AllowXr(string exe)
+    {
+        RequireSafe(exe);
         SaveXr(XrAllowed().Append(Path.GetFileName(exe)));
         if (!XrLayerOn) XrLayerOn = true;
         AppLog.Ok($"{Path.GetFileName(exe)} für OpenXR freigegeben – wirkt beim nächsten Spielstart.");

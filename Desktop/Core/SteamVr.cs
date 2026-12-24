@@ -37,10 +37,34 @@ public static class SteamVr
 
     /// <summary>Nur fuer automatische Tests: SteamVR als beendet behandeln (nie live in ein echtes SteamVR schreiben).</summary>
     public static bool? RunningOverride { get; set; }
-    public static bool Running => RunningOverride ?? (Process.GetProcessesByName("vrserver").Length > 0 || Process.GetProcessesByName("vrcompositor").Length > 0);
+    static (long at, bool value) _run;   // 1 s gemerkt: wird je Takt mehrfach gefragt
+
+    public static bool Running
+    {
+        get
+        {
+            if (RunningOverride is bool o) return o;
+            var c = _run;
+            if (c.at != 0 && Environment.TickCount64 - c.at < 1000) return c.value;
+            bool v = Alive("vrserver", "vrcompositor");
+            _run = (Environment.TickCount64, v);
+            return v;
+        }
+    }
+
+    static Process[] Find(params string[] names) => names.SelectMany(Process.GetProcessesByName).ToArray();
+    static bool Alive(params string[] names)
+    {
+        var p = Find(names);
+        foreach (var x in p) x.Dispose();
+        return p.Length > 0;
+    }
 
     /// <summary>SteamVR-Fehler: Verbindungsdienst nach fehlgeschlagener Verbindung beendet -> neue Spiele haengen.</summary>
     static (DateTime at, bool value) _nsCache;
+    static readonly object NsGate = new();
+    static long _nsPos = -1;
+    static bool _nsBroken;
 
     public static bool NamespaceBroken
     {
@@ -48,84 +72,61 @@ public static class SteamVr
         {
             var c = _nsCache;
             if (DateTime.Now - c.at < TimeSpan.FromSeconds(2)) return c.value;
-            bool v = CheckNamespace();
+            bool v;
+            lock (NsGate) v = CheckNamespace();
             _nsCache = (DateTime.Now, v);
             return v;
         }
     }
 
+    /// <summary>Liest nur die seit dem letzten Mal neuen Zeilen (beim ersten Mal das Dateiende).</summary>
     static bool CheckNamespace()
     {
+        if (!Running) { _nsPos = -1; return _nsBroken = false; }
+        try
         {
-            if (!Running) return false;
-            try
-            {
-                var lines = TailLines(Path.Combine(SteamPath, "logs", "vrserver.txt"), 4000);
-                for (int i = lines.Count - 1; i >= 0; i--)
-                {
-                    var l = lines[i];
-                    if (l.Contains("CSharedResourceNamespaceServer shutting down")) return true;
-                    if (l.Contains("SteamVR_Namespace") || l.Contains("Startup Complete")) return false;
-                }
-            }
-            catch { }
-            return false;
+            var file = Path.Combine(SteamPath, "logs", "vrserver.txt");
+            long len = new FileInfo(file).Length;
+            if (_nsPos < 0 || len < _nsPos) { _nsPos = Math.Max(0, len - (1 << 21)); _nsBroken = false; }
+            foreach (var l in HmdProbe.NewLines(file, ref _nsPos))
+                if (l.Contains("CSharedResourceNamespaceServer shutting down")) _nsBroken = true;
+                else if (l.Contains("SteamVR_Namespace") || l.Contains("Startup Complete")) _nsBroken = false;
         }
+        catch { _nsBroken = false; }
+        return _nsBroken;
     }
 
     public static async Task Restart()
     {
         AppLog.Info("SteamVR wird neu gestartet ...");
-        VrLink.DropIdle();
+        await Stop();
         await Task.Run(() =>
         {
-            foreach (var p in Process.GetProcessesByName("vrmonitor")) { try { p.CloseMainWindow(); } catch { } }
-            var until = DateTime.Now.AddSeconds(12);
-            while (DateTime.Now < until && Procs.Any(n => Process.GetProcessesByName(n).Length > 0)) Thread.Sleep(500);
-            foreach (var n in Procs) foreach (var p in Process.GetProcessesByName(n)) { try { p.Kill(); } catch { } }
-            Thread.Sleep(2000);
             Process.Start(new ProcessStartInfo("steam://rungameid/250820") { UseShellExecute = true });
-            until = DateTime.Now.AddSeconds(60);
-            while (DateTime.Now < until && Process.GetProcessesByName("vrcompositor").Length == 0) Thread.Sleep(1000);
+            var until = DateTime.Now.AddSeconds(60);
+            while (DateTime.Now < until && !Alive("vrcompositor")) Thread.Sleep(1000);
             Thread.Sleep(5000);
         });
+        _run = default;
         if (Running) AppLog.Ok("SteamVR läuft wieder."); else AppLog.Warn("SteamVR startet noch – bitte kurz warten.");
     }
 
     public static async Task Stop()
     {
-        VrLink.DropIdle();
+        await VrLink.Close();
         await Task.Run(() =>
         {
-            foreach (var p in Process.GetProcessesByName("vrmonitor")) { try { p.CloseMainWindow(); } catch { } }
+            foreach (var p in Find("vrmonitor")) { try { p.CloseMainWindow(); } catch { } p.Dispose(); }
             var until = DateTime.Now.AddSeconds(15);
-            while (DateTime.Now < until && Procs.Any(n => Process.GetProcessesByName(n).Length > 0)) Thread.Sleep(500);
-            foreach (var n in Procs) foreach (var p in Process.GetProcessesByName(n)) { try { p.Kill(); } catch { } }
+            while (DateTime.Now < until && Alive(Procs)) Thread.Sleep(500);
+            foreach (var p in Find(Procs)) { try { p.Kill(); } catch { } p.Dispose(); }
             Thread.Sleep(1500);
         });
+        _run = default;
     }
 
-    public static List<string> TailLines(string file, int n)
-    {
-        using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        // Nur das Dateiende lesen: SteamVR-Logs werden mehrere MB gross, das Lesen laeuft teils im UI-Thread
-        long window = Math.Max(1L << 20, (long)n * 400);
-        bool cut = fs.Length > window;
-        if (cut) fs.Seek(-window, SeekOrigin.End);
-        using var sr = new StreamReader(fs);
-        if (cut) sr.ReadLine();   // angeschnittene erste Zeile verwerfen
-        var q = new Queue<string>(n + 1);
-        string line;
-        while ((line = sr.ReadLine()) != null) { q.Enqueue(line); if (q.Count > n) q.Dequeue(); }
-        return q.ToList();
-    }
-
-    static string ReadShared(string file)
-    {
-        using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var sr = new StreamReader(fs);
-        return sr.ReadToEnd();
-    }
+    /// <summary>Datei lesen, waehrend SteamVR & Co. sie noch schreiben oder ersetzen.</summary>
+    public static FileStream OpenShared(string file) => new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
     // ---------------------------------------------------------------- Spielnamen
     static Dictionary<string, string> _names, _dirs;
@@ -179,14 +180,20 @@ public static class SteamVr
         public string EyeRes(double scale) { var f = Math.Sqrt(scale); return $"{(int)(RecW * f)}×{(int)(RecH * f)}"; }
     }
 
+    static (string key, Hmd value) _hmd;
+
     public static Hmd ReadHmd()
     {
+        // Logs nur neu lesen, wenn sie sich geaendert haben
+        var key = string.Join("|", new[] { "vrcompositor.txt", "vrcompositor.previous.txt" }
+            .Select(n => Path.Combine(SteamPath, "logs", n)).Select(f => f + File.GetLastWriteTimeUtc(f).Ticks));
+        if (_hmd.key == key) return _hmd.value;
         var h = new Hmd();
         foreach (var name in new[] { "vrcompositor.txt", "vrcompositor.previous.txt" })
         {
             var f = Path.Combine(SteamPath, "logs", name);
             if (!File.Exists(f)) continue;
-            string txt; try { txt = ReadShared(f); } catch { continue; }
+            string txt; try { using var r0 = new StreamReader(OpenShared(f)); txt = r0.ReadToEnd(); } catch { continue; }
             var sel = Regex.Matches(txt, @"Selected: width=(\d+) height=(\d+) refresh=(\d+)/(\d+)");
             var rec = Regex.Matches(txt, @"HMD driver recommended: (\d+)x(\d+)[^\r\n]*?HiddenArea\(([\d.]+)%\)");
             if (sel.Count == 0 || rec.Count == 0) continue;
@@ -198,6 +205,7 @@ public static class SteamVr
             h.Source = name;
             break;
         }
+        _hmd = (key, h);
         return h;
     }
 }

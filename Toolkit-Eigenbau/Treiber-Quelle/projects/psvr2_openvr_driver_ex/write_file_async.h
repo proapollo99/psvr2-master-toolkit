@@ -30,6 +30,7 @@ private:
     HANDLE hFile;
     HANDLE hTimer;
     std::function<void()> timeoutCallback;
+    std::vector<unsigned char> data; // Kopie: der Puffer muss bis zum Abschluss des Schreibens leben
   };
 
   // A simple thread-safe object pool for OverlappedWithData structures.
@@ -77,9 +78,11 @@ private:
 public:
   AsyncFileWriter(size_t initialPoolSize = 16) : m_pool(this, initialPoolSize) {}
 
-  ~AsyncFileWriter() {
-    // Wait for all pending operations to finish or timeout before the object is destroyed.
-    while (pendingOperations > 0) {
+  ~AsyncFileWriter() { Drain(); }
+
+  // Completion APCs only arrive on the writing thread, so it calls this before exiting. Bounded, shutdown must never hang.
+  static void Drain() {
+    for (int i = 0; i < 10 && pendingOperations > 0; ++i) {
       SleepEx(100, TRUE); // Sleep in an alertable state to process callbacks.
     }
   }
@@ -98,9 +101,12 @@ public:
     opData->hFile = hFile; // Store the file handle
     opData->timeoutCallback = timeoutCallback;
 
+    const auto *bytes = static_cast<const unsigned char *>(buffer);
+    opData->data.assign(bytes, bytes + numberOfBytesToWrite);
+
     pendingOperations++;
 
-    if (!WriteFileEx(hFile, buffer, numberOfBytesToWrite, &opData->overlapped, FileWriteCompletionRoutine)) {
+    if (!WriteFileEx(hFile, opData->data.data(), numberOfBytesToWrite, &opData->overlapped, FileWriteCompletionRoutine)) {
       // If the write fails to queue, release the object back to the pool.
       m_pool.Release(opData);
       pendingOperations--;

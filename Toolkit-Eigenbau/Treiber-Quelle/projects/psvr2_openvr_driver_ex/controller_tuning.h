@@ -33,8 +33,6 @@ struct TuningSettings {
   int ledExtra = 1;            // toolsLedExtra      -3..10  LED-Ringe je Phase so viele Teilschritte (~0,105 ms) laenger/kuerzer
   int hapticStrength = 100;  // toolsHapticStrength 0..200  Vibrationsstaerke in %
   int hapticPitch = 100;     // toolsHapticPitch    25..150  Tonhoehe der erweiterten Haptik in % (<100 = tiefer)
-
-  bool PoseNeutral() const { return poseSmoothing <= 0 && posePitchDeg == 0; }
 };
 
 class ControllerTuning {

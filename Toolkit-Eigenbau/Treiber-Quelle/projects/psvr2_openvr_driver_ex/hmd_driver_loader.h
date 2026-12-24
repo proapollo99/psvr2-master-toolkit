@@ -14,6 +14,7 @@ public:
   static HmdDriverLoader *Instance();
 
   uintptr_t GetBaseAddress();
+  bool IsSupportedDll();
 
   void *(*pfnHmdDriverFactory)(const char *pInterfaceName, int *pReturnCode);
 

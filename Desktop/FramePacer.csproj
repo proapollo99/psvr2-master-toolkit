@@ -32,7 +32,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Gemeinsame OpenVR-Anbindung (auch von der Konsolenversion genutzt) -->
+    <!-- OpenVR-Anbindung -->
     <Compile Include="..\OpenVRBridge.cs" Link="Core\OpenVRBridge.cs" />
     <Resource Include="app.ico" />
   </ItemGroup>

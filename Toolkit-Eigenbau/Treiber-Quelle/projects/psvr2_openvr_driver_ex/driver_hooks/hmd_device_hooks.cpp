@@ -121,9 +121,8 @@ vr::EVRInitError sie__psvr2__HmdDevice__ActivateHook(void *thisptr, uint32_t unO
 
   bool enableCamera = vr::VRSettings()->GetBool(vr::k_pch_Camera_Section, vr::k_pch_Camera_EnableCamera_Bool);
 
-  if (!Util::IsRunningOnWine() || enableCamera) {
+  if ((!Util::IsRunningOnWine() || enableCamera) && HmdDeviceCamera::Instance()->LoadCalibration()) {
     HmdDeviceCamera *pHmdDeviceCamera = HmdDeviceCamera::Instance();
-    pHmdDeviceCamera->LoadCalibration();
 
     vr::VRProperties()->SetBoolProperty(ulPropertyContainer, vr::Prop_AllowCameraToggle_Bool, true);
     vr::VRProperties()->SetBoolProperty(ulPropertyContainer, vr::Prop_HasCamera_Bool, true);
@@ -184,10 +183,8 @@ vr::EVRInitError sie__psvr2__HmdDevice__ActivateHook(void *thisptr, uint32_t unO
     vr::VRProperties()->SetProperty(ulPropertyContainer, vr::Prop_CameraDistortionFunction_Int32_Array, &cameraDistortionFunction,
                                     sizeof(cameraDistortionFunction), vr::k_unInt32PropertyTag);
 
-    float cameraDistortionCoeffs[2][vr::k_unMaxDistortionFunctionParameters];
-    memcpy(cameraDistortionCoeffs, pHmdDeviceCamera->fittedCoefficients, sizeof(cameraDistortionCoeffs));
-    vr::VRProperties()->SetProperty(ulPropertyContainer, vr::Prop_CameraDistortionCoefficients_Float_Array, cameraDistortionCoeffs,
-                                    sizeof(cameraDistortionCoeffs), vr::k_unDoublePropertyTag);
+    vr::VRProperties()->SetProperty(ulPropertyContainer, vr::Prop_CameraDistortionCoefficients_Float_Array, pHmdDeviceCamera->fittedCoefficients,
+                                    sizeof(pHmdDeviceCamera->fittedCoefficients), vr::k_unDoublePropertyTag);
 
     vr::HmdVector4_t whiteBalance[2] = {{1.0f, 1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f}};
     vr::VRProperties()->SetProperty(ulPropertyContainer, vr::Prop_CameraWhiteBalance_Vector4_Array, whiteBalance, sizeof(whiteBalance),

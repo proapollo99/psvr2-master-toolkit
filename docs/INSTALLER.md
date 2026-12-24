@@ -19,4 +19,4 @@ Zielordner: `%LOCALAPPDATA%\Programs\PSVR2-Master-Toolkit` – keine Administrat
 
 ## Deinstallieren
 
-Startmenü → „PSVR2 Master Toolkit deinstallieren“ bzw. `Deinstallieren.cmd`. Die Treiberdateien der PlayStation VR2 App werden exakt auf den Stand vor der Installation zurückgesetzt.
+Startmenü → „PSVR2 Master Toolkit deinstallieren“ bzw. `Deinstallieren.cmd`. Die Treiberdateien der PlayStation VR2 App werden auf den Stand vor der Installation zurückgesetzt; ein inzwischen von Steam eingesetzter neuerer Sony-Treiber bleibt. Foveated-Module in Spielordnern werden zurückgebaut.

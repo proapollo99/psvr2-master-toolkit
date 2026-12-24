@@ -216,13 +216,8 @@ hängt sie hinter das letzte Stereobild des Spiels an. Die Demo bleibt der Prüf
 Bauen: `cmake --build mr-demo\build --config Release` erzeugt `mr-demo\build\layer\Release\` mit DLL, Manifest
 und `openvr_api.dll`. Test ohne Headset: `mr-demo\build\Release\mr_layer_test.exe`.
 
-Installieren und entfernen (nur dieser Benutzer, kein Admin; der einzige Registry-Eintrag ist
-`HKCU\Software\Khronos\OpenXR\1\ApiLayers\Implicit`):
-
-```powershell
-.\mr-demo\layer\Installieren-MR-Layer.ps1
-.\mr-demo\layer\Deinstallieren-MR-Layer.ps1
-```
+Installieren und entfernen: in der App auf der Seite „Mixed Reality“ (nur dieser Benutzer, kein Admin; der einzige
+Registry-Eintrag ist `HKCU\Software\Khronos\OpenXR\1\ApiLayers\Implicit`).
 
 Abschalten, ohne zu deinstallieren: `enabled = false` in der INI (wirkt nach etwa einer Sekunde) oder die
 Umgebungsvariable `DISABLE_XR_APILAYER_MR_REGION=1`. Protokoll: `mr_layer.log` neben der INI (rotiert bei 256 KB).

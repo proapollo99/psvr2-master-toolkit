@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -22,8 +21,6 @@ public sealed class HeadsetOverlay : IDisposable
     string _lastSig;
     ulong _handle;
     bool _held, _shown;
-    public string LastError { get; private set; }
-    public int Pushes { get; private set; }
 
     readonly TextBlock _title = new() { FontSize = 46, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock _text = new() { FontSize = 32, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
@@ -66,12 +63,12 @@ public sealed class HeadsetOverlay : IDisposable
             if (_since.ElapsedMilliseconds >= MinIntervalMs) PushNow(); else if (!_flush.IsEnabled) _flush.Start();
             if (!_shown) { OpenVR.OverlayShow(_handle); _shown = true; }
         }
-        catch (Exception ex) { LastError = ex.Message; }
+        catch { }   // Tafel ist nur Zusatzanzeige
     }
 
     void PushNow()
     {
-        try { Push(); Pushes++; } catch (Exception ex) { LastError = ex.Message; }
+        try { Push(); } catch { }
         _dirty = false; _since.Restart();
     }
 
@@ -85,19 +82,13 @@ public sealed class HeadsetOverlay : IDisposable
     bool Ensure()
     {
         if (_handle != 0 && OpenVR.OverlayAvailable) return true;
-        if (!SteamVr.Running) { LastError = "SteamVR läuft nicht"; return false; }
-        if (!_held) { if (!VrLink.Acquire(out var err)) { LastError = err; return false; } _held = true; }
-        if (!OpenVR.OverlayAvailable) { LastError = "SteamVR bietet keine Einblendungen (IVROverlay_028)"; return false; }
-        int e = OpenVR.OverlayCreate("psvr2tools.anleitung", "PSVR2 Master Toolkit Anleitung", out _handle);
-        if (e != 0 || _handle == 0) { LastError = "Einblendung abgelehnt (Fehler " + e + ")"; _handle = 0; return false; }
-        OpenVR.OverlayWidth(_handle, 0.95f);
-        // Mit dem SteamVR-Menue/Desktop einsortieren und vorne halten (sonst verschwindet die Tafel dahinter)
-        OpenVR.OverlayFlag(_handle, OpenVR.OverlayFlagSortWithNonSceneOverlays, true);
-        OpenVR.OverlayFlag(_handle, OpenVR.OverlayFlagVisibleInDashboard, true);
-        OpenVR.OverlaySortOrder(_handle, 200);
+        if (!SteamVr.Running) return false;
+        if (!_held) { if (!VrLink.Acquire(out _)) return false; _held = true; }
+        if (!OpenVR.OverlayAvailable) return false;
+        OpenVR.OverlaySetup("psvr2tools.anleitung", "PSVR2 Master Toolkit Anleitung", 0.95f, 200, out _handle);
+        if (_handle == 0) return false;
         // Zeilenweise 3x4-Matrix: keine Drehung, 1,3 m vor der Brille, 15 cm unter der Blickmitte
         OpenVR.OverlayRelativeTo(_handle, 0, new float[] { 1, 0, 0, 0, 0, 1, 0, -0.15f, 0, 0, 1, -1.3f });
-        LastError = null;
         return true;
     }
 
@@ -115,9 +106,7 @@ public sealed class HeadsetOverlay : IDisposable
             if (a > 0 && a < 255) { b = (byte)Math.Min(255, b * 255 / a); r = (byte)Math.Min(255, r * 255 / a); px[i + 1] = (byte)Math.Min(255, px[i + 1] * 255 / a); }
             px[i] = r; px[i + 2] = b;
         }
-        var h = GCHandle.Alloc(px, GCHandleType.Pinned);
-        try { int e = OpenVR.OverlayRaw(_handle, h.AddrOfPinnedObject(), PxW, PxH); if (e != 0) LastError = "Bild nicht übernommen (Fehler " + e + ")"; }
-        finally { h.Free(); }
+        OpenVR.OverlayRaw(_handle, px, PxW, PxH);
     }
 
     public void Dispose()

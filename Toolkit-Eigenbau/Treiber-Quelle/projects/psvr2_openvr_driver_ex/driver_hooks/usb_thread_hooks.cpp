@@ -76,7 +76,11 @@ int customHandleData(char *buffer, uint32_t bufferSize) {
 
     Hmd2GenDataHeader *header = reinterpret_cast<Hmd2GenDataHeader *>(buffer);
 
-    if (header->magic[0] != 'V' || header->magic[1] != 'D' || header->size > actualBufferSize || header->minSize != 0x200) {
+    if (header->magic[0] != 'V' || header->magic[1] != 'D' || header->size == 0 || header->size > actualBufferSize || header->minSize != 0x200) {
+      return -1;
+    }
+
+    if (sizeof(Hmd2GenDataHeader) + header->numItems * sizeof(Hmd2GenDataItem) > actualBufferSize) {
       return -1;
     }
 
@@ -86,7 +90,7 @@ int customHandleData(char *buffer, uint32_t bufferSize) {
       for (uint16_t i = 0; i < header->numItems; ++i) {
         Hmd2GenDataItem *item = &items[i];
 
-        if (item->offset + item->size > bufferSize) {
+        if (static_cast<uint64_t>(item->offset) + item->size > actualBufferSize) {
           return -1;
         }
 
@@ -96,7 +100,7 @@ int customHandleData(char *buffer, uint32_t bufferSize) {
             Hmd2GazeCalibHeader *calibHeader = reinterpret_cast<Hmd2GazeCalibHeader *>(data);
 
             // Avoid saving any blank or invalid calibration data
-            if (calibHeader->calib_eye != hmd2_gaze_enabled_eye_t::HMD2_GAZE_ENABLED_EYE_BOTH || calibHeader->calib_id == 0) {
+            if (item->size < sizeof(Hmd2GazeCalibHeader) || calibHeader->calib_eye != hmd2_gaze_enabled_eye_t::HMD2_GAZE_ENABLED_EYE_BOTH || calibHeader->calib_id == 0) {
               break;
             }
 
