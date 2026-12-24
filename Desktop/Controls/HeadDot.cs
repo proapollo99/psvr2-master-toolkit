@@ -57,7 +57,7 @@ public static class HeadDot
             var c = VrConfig.Section(_cfg, "playstation_vr2_ex");
             bool dwell = VrConfig.Bool(c, "toolsDwellClick") ?? false, blink = VrConfig.Bool(c, "toolsBlinkOn") ?? false;
             _on = dwell || blink;
-            _show = VrConfig.Bool(c, "toolsDotShow") ?? true;       // nur die Anzeige, die Freigabe läuft weiter
+            _show = VrConfig.Bool(c, "toolsDotShow") ?? false;       // nur die Anzeige, die Freigabe läuft weiter
             _want = _show && Wanted(s, dwell, blink);
         }
         catch (Exception ex) { Warn(ex); }

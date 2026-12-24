@@ -47,7 +47,7 @@ Unten im Menü schaltet **Standard / Erweitert** zwischen der kurzen und der vol
 - **Blick & Lidschlag** – Bedienen ohne Controller, beides anfangs aus. Braucht den mitgelieferten Treiber und die laufende App.
   - **Verweil-Klick:** Punkt auf einen Knopf richten und ruhig halten (Standard 5 s); ein Ring zeigt die Restzeit.
   - **Lidschlag-Befehle:** 2× Bestätigen, 3× Kontextmenü, 4× SteamVR-Menü (änderbar). Geschlossene Augen zählen als ein Lidschlag.
-  - **Blickpunkt anzeigen:** weißer Punkt an oder aus (Standard: an). Aus: Verweil-Klick und Lidschlag arbeiten weiter.
+  - **Blickpunkt anzeigen:** weißer Punkt an oder aus (Standard: aus). Ohne ihn: Verweil-Klick und Lidschlag arbeiten weiter.
   - **In Spielen** pausiert, bis das Spiel im Reiter „Spiele“ freigegeben ist; nur 4× bleibt. Mit eingeschalteten Controllern ruht alles.
   - **Virtueller Controller** am Kopf: Zeiger im SteamVR-Menü (mit Brille geprüft), Bestätigen und Kontextmenü auch in Apps (dort noch nicht mit Brille getestet).
   - **Laserstrahl ausblenden** (ab 2.12.4, anfangs aus): entfernt die zwei kleinen Striche neben dem Punkt. Gilt auch für echte Controller und wirkt nach einem SteamVR-Neustart.

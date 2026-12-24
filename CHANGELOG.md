@@ -4,7 +4,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Da
 
 ## [2.12.8] – 2026-12-24
 ### Neu
-- Schalter „Blickpunkt anzeigen“ auf der Seite „Blick & Lidschlag“ (Standard: an).
+- Schalter „Blickpunkt anzeigen“ auf der Seite „Blick & Lidschlag“ (Standard: aus).
 
 ## [2.12.7] – 2026-12-24
 ### Geändert
