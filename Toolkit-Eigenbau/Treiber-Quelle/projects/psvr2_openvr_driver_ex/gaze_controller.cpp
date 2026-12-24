@@ -13,6 +13,9 @@ namespace {
 constexpr const char *kSerial = "PSVR2TK-BLICK";
 constexpr const char *kModel = "PSVR2 Toolkit Blick-Controller"; // die App erkennt ihn an "Blick-Controller"
 constexpr long long kPressMs = 120;
+// Zeiger beginnt vor dem Gesicht: ab Augenmitte sieht jedes Auge den Laserstrahl als langen Strich von der Seite.
+// Weiter vorn waere er kuerzer, darf aber nicht hinter dem Menue beginnen.
+constexpr double kAheadM = 0.5;
 
 std::atomic<uint32_t> g_id{vr::k_unTrackedDeviceIndexInvalid};
 bool g_added = false, g_connected = false;
@@ -130,7 +133,7 @@ void GazeController::Update(bool wanted, const vr::DriverPose_t &hmd, long long 
     }
   }
 
-  // Pose = Kopf-Pose (Versatz Treiber->Kopf eingerechnet), damit der Zeiger genau in der Blickmitte liegt
+  // Pose = Kopf-Pose (Versatz Treiber->Kopf eingerechnet), auf der Blickachse nach vorn, damit der Zeiger genau in der Blickmitte liegt
   vr::DriverPose_t p = hmd;
   const vr::HmdVector3d_t off = HmdMath::RotateVectorByQuaternion({hmd.vecDriverFromHeadTranslation[0], hmd.vecDriverFromHeadTranslation[1],
                                                                    hmd.vecDriverFromHeadTranslation[2]}, hmd.qRotation);
@@ -140,6 +143,8 @@ void GazeController::Update(bool wanted, const vr::DriverPose_t &hmd, long long 
   }
   p.qRotation = HmdMath::QuaternionMultiply(hmd.qRotation, hmd.qDriverFromHeadRotation);
   p.qDriverFromHeadRotation = {1, 0, 0, 0};
+  const vr::HmdVector3d_t ahead = HmdMath::RotateVectorByQuaternion({0, 0, -kAheadM}, p.qRotation);
+  for (int i = 0; i < 3; i++) p.vecPosition[i] += ahead.v[i];
   p.deviceIsConnected = wanted;
   p.poseIsValid = wanted && hmd.poseIsValid;
   {
