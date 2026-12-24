@@ -5,6 +5,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Da
 ## [2.12.3] – 2026-12-24
 ### Behoben
 - Mit Blick-Funktionen an stand ein weißer Controller im Sichtfeld: Der virtuelle Controller hat jetzt ein unsichtbares Modell (noch nicht mit Brille getestet).
+- Der virtuelle Controller zeigt im SteamVR-Status ein Auge statt eines grauen Sechsecks (Bilder aus dem Handtracking-Treiber; ohne ihn bleibt das Standardsymbol).
 
 ## [2.12.2] – 2026-12-24
 ### Geändert

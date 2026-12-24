@@ -5,6 +5,8 @@
 
 #include <atomic>
 #include <mutex>
+#include <string>
+#include <utility>
 
 namespace psvr2_toolkit {
 
@@ -59,6 +61,14 @@ vr::EVRInitError GazeController::Activate(uint32_t unObjectId) {
   props->SetStringProperty(c, vr::Prop_ModelNumber_String, kModel);
   props->SetStringProperty(c, vr::Prop_SerialNumber_String, kSerial);
   props->SetStringProperty(c, vr::Prop_RenderModelName_String, "{playstation_vr2}/rendermodels/psvr2_toolkit_leer"); // unsichtbar, siehe head_click.cpp
+  // Augensymbol aus dem Handtracking-Treiber; fehlt er, bleibt es beim Standardsymbol von SteamVR
+  const std::pair<vr::ETrackedDeviceProperty, const char *> icons[] = {
+      {vr::Prop_NamedIconPathDeviceOff_String, "off"}, {vr::Prop_NamedIconPathDeviceSearching_String, "searching"},
+      {vr::Prop_NamedIconPathDeviceSearchingAlert_String, "searching_alert"}, {vr::Prop_NamedIconPathDeviceReady_String, "ready"},
+      {vr::Prop_NamedIconPathDeviceReadyAlert_String, "ready_alert"}, {vr::Prop_NamedIconPathDeviceNotReady_String, "notready"},
+      {vr::Prop_NamedIconPathDeviceStandby_String, "standby"}, {vr::Prop_NamedIconPathDeviceStandbyAlert_String, "standby_alert"},
+      {vr::Prop_NamedIconPathDeviceAlertLow_String, "alert_low"}};
+  for (const auto &[prop, state] : icons) props->SetStringProperty(c, prop, (std::string("{psvr2hands}/icons/auge_") + state + "@2x.png").c_str());
   // Wie ein Sense-Controller, damit die vorhandenen Belegungen der Programme greifen
   props->SetStringProperty(c, vr::Prop_ControllerType_String, "playstation_vr2_sense");
   props->SetStringProperty(c, vr::Prop_InputProfilePath_String, "{playstation_vr2}/input/playstation_vr2_sense_controller_profile.json");
