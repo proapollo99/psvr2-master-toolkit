@@ -122,7 +122,7 @@ Desktop/            WPF-App (C#, .NET 11) – Projekt FramePacer.csproj, EXE: PS
   Core/             Logik: SteamVR-Konfig, Messung, Sicherungen, Recenter, Eye-Check, MR, NVML …
   Pages/            Eine Klasse pro Menüseite
   Controls/         Eigene Steuerelemente (Ui, ZoneMap, ShapeEditor, Overlays …)
-Tests/              xUnit-Tests (76 Tests)
+Tests/              xUnit-Tests (79 Tests)
 OpenVRBridge.cs     OpenVR-Anbindung der App
 FoveatedModul/      C++: OpenVR-Proxy + OpenXR-Layer für Foveated Rendering
 mr-demo/            C++: Mixed-Reality-Demo + OpenXR-API-Layer (CMake)
