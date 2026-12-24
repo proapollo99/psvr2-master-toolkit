@@ -22,10 +22,9 @@ public class HeadDotTests
     [Fact]
     public void Im_SteamVR_Menue_bleibt_nur_der_Punkt_von_SteamVR()
     {
-        Assert.True(HeadDot.Visible(true, true, false));
-        Assert.False(HeadDot.Visible(true, true, true));
-        Assert.False(HeadDot.Visible(true, false, false));
-        Assert.False(HeadDot.Visible(false, true, false));
+        Assert.True(HeadDot.Visible(true, false));
+        Assert.False(HeadDot.Visible(true, true));
+        Assert.False(HeadDot.Visible(false, false));
     }
 
     [Fact]

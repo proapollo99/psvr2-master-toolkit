@@ -5,7 +5,7 @@ using FramePacer.Core;
 
 namespace FramePacer.App.Controls;
 
-/// <summary>Punkt in der Blickmitte für Spiele und Apps. Im SteamVR-Menü zeigt SteamVR seinen eigenen Punkt (immer vorn),
+/// <summary>Punkt in der Blickmitte für Spiele und Apps. Im SteamVR-Menü zeigt SteamVR den Punkt des Blick-Controllers (immer vorn),
 /// dort bleibt unserer aus – nie zwei Punkte. Nur wenn beide Controller aus sind und Verweil-Klick oder Lidschlag-Befehle an sind.</summary>
 public static class HeadDot
 {
@@ -17,7 +17,8 @@ public static class HeadDot
     static MemoryMappedViewAccessor _view;
     static System.Windows.Threading.DispatcherTimer _timer;   // schnell, damit beim Öffnen des Menüs nicht zwei Punkte stehen
 
-    public static bool Visible(bool wanted, bool released, bool dashboardOpen) => wanted && released && !dashboardOpen;
+    // auch im nicht freigegebenen Spiel sichtbar; die Freigabe sperrt nur das Auslösen (Treiber)
+    public static bool Visible(bool wanted, bool dashboardOpen) => wanted && !dashboardOpen;
 
     /// <summary>Schlüssel im App-Abschnitt der steamvr.vrsettings: Blinzeln und Verweil-Klick in diesem Spiel erlaubt.</summary>
     public const string GameKey = "psvr2toolsBlick";
@@ -149,7 +150,7 @@ public static class HeadDot
                 Publish(released, dashboard);
             }
             ShowRing(_on ? Steps(_view.ReadInt64(sizeof(long)), Environment.TickCount64) : 0);
-            if (!Visible(_want, released, dashboard))
+            if (!Visible(_want, dashboard))
             {
                 if (_shown) OpenVR.OverlayHide(_handle);
                 _shown = false;

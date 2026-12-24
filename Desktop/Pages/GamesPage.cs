@@ -132,7 +132,7 @@ public sealed class GamesPage : PageBase
         bool blick = VrConfig.Bool(s, HeadDot.GameKey) == true;
         sp.Children.Add(Ui.Row("Blick & Lidschlag im Spiel", Ui.Switch(blick ? "an" : "aus", blick, v =>
             Set(key, "spiel-blick", x => { if (v) x[HeadDot.GameKey] = true; else x.Remove(HeadDot.GameKey); })),
-            "Aus: In diesem Spiel kein Blinzeln, kein Verweil-Klick und kein Punkt; nur viermal blinzeln öffnet das SteamVR-Menü. Wirkt sofort."));
+            "Aus: In diesem Spiel kein Blinzeln, kein Verweil-Klick (der Punkt bleibt sichtbar); nur viermal blinzeln öffnet das SteamVR-Menü. Wirkt sofort."));
         if (last != null)
         {
             DateTime.TryParse(last.Zeit, out var t);

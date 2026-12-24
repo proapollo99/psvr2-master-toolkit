@@ -2,6 +2,11 @@
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
 
+## [Unveröffentlicht]
+### Behoben
+- Ohne Controller war im SteamVR-Menü (z. B. nach 4× blinzeln) kein Punkt da und nichts auswählbar: Der virtuelle Controller bleibt jetzt auch im Menü an (noch nicht mit Brille getestet).
+- Der Blickpunkt bleibt auch in nicht freigegebenen Spielen sichtbar; Klicken bleibt dort gesperrt.
+
 ## [2.12.0] – 2026-12-23
 ### Hinzugefügt
 - Blick & Lidschlag: „Blinzeln einmessen“ mit Ansagen. Misst normales und absichtliches Blinzeln, schlägt die Pause zwischen zwei Lidschlägen vor und übernimmt sie erst nach Bestätigung. Währenddessen lösen Blinzeln und Verweil-Klick nichts aus (braucht den Eigenbau-Treiber aus dieser Version).

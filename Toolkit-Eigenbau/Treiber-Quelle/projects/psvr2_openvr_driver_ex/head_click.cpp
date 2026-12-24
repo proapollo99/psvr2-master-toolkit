@@ -25,7 +25,7 @@ std::atomic<bool> g_clickRequest{false}, g_menuRequest{false}, g_contextRequest{
 
 std::atomic<bool> g_realControllers{true};
 
-// Gemeinsamer Speicher mit der Master-Tools-App: [0] App -> Treiber: GetTickCount64()*4 + Menue offen*2 + Freigabe (kein Spiel aktiv,
+// Gemeinsamer Speicher mit der Master-Tools-App: [0] App -> Treiber: GetTickCount64()*4 + Menue offen*2 (hier ungenutzt) + Freigabe (kein Spiel aktiv,
 // SteamVR-Menue offen oder Spiel freigegeben), [1] Treiber -> App: GetTickCount64()*1024 + Ladekreis in Promille.
 volatile long long *Shared() {
   static volatile long long *view = [] {
@@ -41,12 +41,6 @@ bool Released() {
   if (!view) return false;
   const long long v = view[0];
   return (v & 1) != 0 && static_cast<long long>(GetTickCount64()) - (v >> 2) < 1000;
-}
-
-// Im SteamVR-Menue bleibt der bewaehrte Weg ueber die Brille (Kopf-Zeiger); der Blick-Controller ist nur fuer Apps da
-bool DashboardOpen() {
-  const volatile long long *view = Shared();
-  return view && (view[0] & 2) != 0;
 }
 
 // „Blinzeln einmessen“ in der App: solange ihr Ereignis existiert, nichts ausloesen (mit dem Ende der App verschwindet es)
@@ -180,7 +174,8 @@ void HeadClick::OnHmdPose(const vr::DriverPose_t &pose) {
   g_realControllers = others.real;
   const bool released = Released();
   const bool tracking = pose.poseIsValid && pose.result == vr::TrackingResult_Running_OK;
-  virt->Update((s.dwellClick || s.blinkOn) && released && !DashboardOpen() && !others.any, pose, now); // kurze Ortungsluecken schalten ihn nicht ab
+  // Auch im SteamVR-Menue: nach dem Abmelden zeigt SteamVR keinen Kopf-Punkt mehr, dann ist nichts auswaehlbar
+  virt->Update((s.dwellClick || s.blinkOn) && released && !others.any, pose, now); // kurze Ortungsluecken schalten ihn nicht ab
 
   if (s.dwellClick && released && !others.real && tracking && !Measuring()) {
     const vr::HmdQuaternion_t &q = pose.qRotation;
@@ -196,7 +191,7 @@ void HeadClick::OnHmdPose(const vr::DriverPose_t &pose) {
     view[1] = static_cast<long long>(GetTickCount64()) * 1024 + static_cast<long long>(dwell.Progress(now / 1000.0, s.dwellSeconds) * 1000);
   }
 
-  // Ohne echte Controller gehen die Tasten an den Blick-Controller, sonst bleibt der Klick am Kopf-Zeiger (nur SteamVR-Menue)
+  // Ohne andere Controller gehen die Tasten an den Blick-Controller, sonst bleibt der Klick am Kopf-Zeiger (nur SteamVR-Menue)
   if (virt->Active()) {
     if (g_clickRequest.exchange(false)) virt->Confirm();
     if (g_contextRequest.exchange(false)) virt->Context();
