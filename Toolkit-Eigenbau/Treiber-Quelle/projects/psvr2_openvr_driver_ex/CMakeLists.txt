@@ -43,7 +43,7 @@ add_library(psvr2_openvr_driver_ex SHARED
 )
 target_include_directories(psvr2_openvr_driver_ex PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
-target_link_libraries(psvr2_openvr_driver_ex PRIVATE shlwapi hid)
+target_link_libraries(psvr2_openvr_driver_ex PRIVATE shlwapi hid bcrypt)
 target_link_libraries(psvr2_openvr_driver_ex PRIVATE common libcustomshare)
 
 # Link our external libraries

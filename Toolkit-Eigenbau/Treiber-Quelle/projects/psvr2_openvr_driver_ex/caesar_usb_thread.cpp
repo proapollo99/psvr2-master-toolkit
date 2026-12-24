@@ -92,6 +92,7 @@ int CaesarUsbThread::PollAndProcess() { return 0; }
 void CaesarUsbThread::SetUsbConnectionState(bool connected) {
   std::lock_guard<std::mutex> lock(g_devHandleMutex);
   g_usbSimulatedDisconnect = !connected;
+  Util::DriverLog("USB-Verbindung per CAPI {}", connected ? "wieder an" : "getrennt");
   if (g_usbSimulatedDisconnect && IS_HANDLE_VALID(g_devHandle.load())) {
     // Wait for all pending operations to finish with an exclusive lock
     std::unique_lock<std::shared_mutex> opsLock(g_pendingOperationsMutex);

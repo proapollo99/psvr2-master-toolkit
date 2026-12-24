@@ -64,20 +64,25 @@ foreach ($f in 'libcrossipc.dll','libusb-1.0.dll','psvr2_toolkit_capi.dll','psvr
 Copy-Item (Join-Path $src 'LICENSE') (Join-Path $P 'Toolkit-Eigenbau\LICENSE-PSVR2Toolkit.txt')
 
 Say 'Toolkit-Einrichtungsprogramm (Blick-Kalibrierung) und Foveated-Modul'
-Copy-Item (Join-Path $Proj 'Werkzeuge') (Join-Path $P 'Werkzeuge') -Recurse -Force
+# Nur ausdruecklich genannte Dateien: nie Logs, Freigabelisten oder Testprogramme vom Bau-PC ausliefern
+New-Item -ItemType Directory -Force (Join-Path $P 'Werkzeuge') | Out-Null
+Copy-Item (Join-Path $Proj 'Werkzeuge\PSVR2Toolkit.UnitySetup') (Join-Path $P 'Werkzeuge') -Recurse -Force
 $fv = Join-Path $P 'FoveatedModul\bin'; New-Item -ItemType Directory -Force $fv | Out-Null
-Get-ChildItem (Join-Path $Proj 'FoveatedModul\bin') -File | Where-Object { $_.Extension -notin '.exp', '.lib', '.pdb', '.ilk' } | Copy-Item -Destination $fv
+foreach ($f in 'bin\openvr_api.dll', 'bin\psvr2_foveated_xr.dll', 'src\psvr2_foveated_xr.json', 'src\psvr2_foveated.ini') {
+    Copy-Item (Join-Path $Proj "FoveatedModul\$f") $fv
+}
 
 Say 'payload.zip packen'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = Join-Path $Stage 'payload.zip'
 [System.IO.Compression.ZipFile]::CreateFromDirectory($P, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 foreach ($f in 'Installieren.ps1', 'Installieren.cmd', 'Deinstallieren.ps1', 'Deinstallieren.cmd', 'LIESMICH.txt') { Copy-Item (Join-Path $Inst $f) $Stage }
+Copy-Item (Join-Path $Proj 'LICENSE') (Join-Path $Stage 'LICENSE.txt')
 "{0:N0} MB gepackt" -f ((Get-Item $zip).Length / 1MB) | Out-Host
 
 Say 'Einzelne Installationsdatei erzeugen (IExpress)'
 $target = Join-Path $Out 'PSVR2-Master-Toolkit-Installation.exe'
-$files = 'Installieren.cmd', 'Installieren.ps1', 'Deinstallieren.ps1', 'Deinstallieren.cmd', 'LIESMICH.txt', 'payload.zip'
+$files = 'Installieren.cmd', 'Installieren.ps1', 'Deinstallieren.ps1', 'Deinstallieren.cmd', 'LIESMICH.txt', 'LICENSE.txt', 'payload.zip'
 $sed = @"
 [Version]
 Class=IEXPRESS

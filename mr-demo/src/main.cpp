@@ -1679,7 +1679,8 @@ bool App::RenderSelfTest() {
     for (uint8_t& v : dimmer) v = v == 255 ? 235 : v;
     camera_->Upload(context_.Get(), dimmer.data());
     p = pixel(32, 32);
-    check("Zeitfilter mittelt kleines Rauschen", p[0] > 236 && p[0] < 250);
+    // Sollwert: Gewicht 0.9 * (1 - 6 * 0.0265) = 0.757 fuers vorige Bild, linear 0.959 = sRGB 250.
+    check("Zeitfilter mittelt kleines Rauschen", p[0] >= 249 && p[0] <= 251);
     std::vector<uint8_t> black(image.size(), 0);
     camera_->Upload(context_.Get(), black.data());
     p = pixel(32, 32);

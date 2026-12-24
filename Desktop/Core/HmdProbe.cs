@@ -28,7 +28,7 @@ public static class HmdProbe
     }
 
     // ------------------------------------------------------------------ USB-Anschluss (Windows)
-    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] static extern int CM_Locate_DevNodeW(out uint devInst, string id, int flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] internal static extern int CM_Locate_DevNodeW(out uint devInst, string id, int flags);
     [DllImport("cfgmgr32.dll")] static extern int CM_Get_DevNode_Status(out uint status, out uint problem, uint devInst, int flags);
 
     public sealed record UsbPart(string Name, bool Present, uint Problem);
@@ -103,9 +103,26 @@ public static class HmdProbe
     static IEnumerable<string> ReadAll()
     {
         if (!File.Exists(LogFile)) yield break;
-        using var fs = new FileStream(LogFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var r = new StreamReader(fs);
+        using var r = new StreamReader(SteamVr.OpenShared(LogFile));
         string l; while ((l = r.ReadLine()) != null) yield return l;
+    }
+
+    /// <summary>Neue vollstaendige Zeilen ab pos (kleinere Datei = neu, dann von vorn). Eine halbe Zeile bleibt fuer das naechste Mal.</summary>
+    public static string[] NewLines(string file, ref long pos)
+    {
+        try
+        {
+            using var fs = SteamVr.OpenShared(file);
+            if (fs.Length < pos) pos = 0;
+            fs.Position = pos;
+            var buf = new byte[fs.Length - pos];
+            fs.ReadExactly(buf);
+            int end = Array.LastIndexOf(buf, (byte)'\n') + 1;
+            pos += end;
+            return System.Text.Encoding.UTF8.GetString(buf, 0, end).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        }
+        catch (IOException) { return Array.Empty<string>(); }
+        catch (UnauthorizedAccessException) { return Array.Empty<string>(); }
     }
 
     /// <summary>Liest ab jetzt neue Zeilen und wertet die Meldungen der Brille aus.</summary>
@@ -125,16 +142,7 @@ public static class HmdProbe
         {
             try
             {
-                if (!File.Exists(LogFile)) return;
-                using var fs = new FileStream(LogFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                if (fs.Length < _pos) _pos = 0;   // neue Datei (SteamVR neu gestartet)
-                fs.Seek(_pos, SeekOrigin.Begin);
-                using var r = new StreamReader(fs);
-                var text = r.ReadToEnd();
-                int lastNl = text.LastIndexOf('\n');
-                if (lastNl < 0) return;
-                _pos += System.Text.Encoding.UTF8.GetByteCount(text[..(lastNl + 1)]);
-                foreach (var l in text[..lastNl].Split('\n'))
+                foreach (var l in NewLines(LogFile, ref _pos))
                 {
                     if (!l.Contains("playstation_vr2")) continue;
                     Match m;

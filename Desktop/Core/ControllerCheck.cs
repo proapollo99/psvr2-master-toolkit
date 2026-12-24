@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 using FramePacer;
@@ -213,15 +212,6 @@ public sealed class ControllerCheck
             }
     }
 
-    /// <summary>Test/Auswertung: ein vorhandenes vrserver-Protokoll komplett auswerten (nur Treibermeldungen).</summary>
-    public static ControllerResult AnalyzeLog(string file)
-    {
-        var res = new ControllerResult();
-        foreach (var e in new DriverLogTail(file, true).Read()) res.Events.Add(Judge(res, e, new()));
-        Finish(res);
-        return res;
-    }
-
     static string Cat(string kind) => kind.StartsWith("Positionssprung") ? "jump" : kind.StartsWith("Tracking verloren") ? "lost" : kind.StartsWith("Bluetooth getrennt") || kind.StartsWith("Verbindung unterbrochen") ? "bt" : kind;
 
     /// <summary>Treibermeldung einordnen: nur zaehlen, wenn sie nicht schon live erfasst wurde und die Brille aufgesetzt war.</summary>
@@ -287,10 +277,10 @@ public sealed class ControllerCheck
         int _lastPhase = -1;
         static readonly Regex Stamp = new(@"^\w{3} (\w{3} \d+ \d{4} \d\d:\d\d:\d\d\.\d{3})", RegexOptions.Compiled);
 
-        public DriverLogTail(string file = null, bool fromStart = false)
+        public DriverLogTail()
         {
-            _file = file ?? Path.Combine(SteamVr.SteamPath, "logs", "vrserver.txt");
-            try { _pos = fromStart ? 0 : new FileInfo(_file).Length; } catch { _pos = 0; }
+            _file = HmdProbe.LogFile;
+            try { _pos = new FileInfo(_file).Length; } catch { _pos = 0; }
         }
 
         public List<CtlEvent> Read()
@@ -298,12 +288,7 @@ public sealed class ControllerCheck
             var list = new List<CtlEvent>();
             try
             {
-                using var fs = new FileStream(_file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                if (fs.Length < _pos) _pos = 0;              // SteamVR neu gestartet -> neue Datei
-                fs.Position = _pos;
-                using var sr = new StreamReader(fs, Encoding.UTF8);
-                string line;
-                while ((line = sr.ReadLine()) != null)
+                foreach (var line in HmdProbe.NewLines(_file, ref _pos))
                 {
                     var time = DateTime.Now;
                     var s = Stamp.Match(line);
@@ -340,7 +325,6 @@ public sealed class ControllerCheck
                     }
                     if (Kalman.IsMatch(line)) list.Add(new CtlEvent(time, "Beide", "Tracking zurückgesetzt (Treiber)", "Kopfposition sprang – Controller-Filter neu gestartet", Level.Warn, true));
                 }
-                _pos = fs.Length;
             }
             catch { }
             return list;
@@ -348,9 +332,6 @@ public sealed class ControllerCheck
     }
 
     // ------------------------------------------------------------------ Bluetooth-Adapter
-    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] static extern int CM_Locate_DevNodeW(out uint devInst, string deviceId, uint flags);
-    static bool Present(string instanceId) => CM_Locate_DevNodeW(out _, instanceId, 0) == 0;   // 0 = CR_SUCCESS, nur angeschlossene Geraete
-
     /// <summary>Name(n) der angeschlossenen Bluetooth-Funkadapter (USB-Geraete mit Treiber BTHUSB).</summary>
     public static List<string> BluetoothAdapters()
     {
@@ -367,7 +348,7 @@ public sealed class ControllerCheck
                 {
                     using var ik = vk.OpenSubKey(inst);
                     if (ik?.GetValue("Service") as string is not { } svc || !svc.Equals("BTHUSB", StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!Present($@"USB\{vid}\{inst}")) continue;
+                    if (HmdProbe.CM_Locate_DevNodeW(out _, $@"USB\{vid}\{inst}", 0) != 0) continue;   // nur angeschlossene Geraete
                     var name = (ik.GetValue("FriendlyName") ?? ik.GetValue("DeviceDesc")) as string ?? vid;
                     int semi = name.LastIndexOf(';'); if (semi >= 0) name = name[(semi + 1)..];
                     list.Add(name.Trim());

@@ -10,7 +10,7 @@ public sealed record BackupInfo(string Folder, DateTime Time, string Reason, boo
     public string Content => string.Join(" + ", new[] { HasVr ? "SteamVR" : null, HasWindows ? "Windows" : null, HasIRacing ? "iRacing" : null, HasSony ? "PS VR2-App" : null, HasChaperone ? "Raum-Ausrichtung" : null }.Where(x => x != null));
 }
 
-/// <summary>Sicherungen im selben Format wie die Konsolenversion (Ordner Backups\Zeit_Grund).</summary>
+/// <summary>Sicherungen (Ordner Backups\Zeit_Grund).</summary>
 public static class Backups
 {
     public static string Create(string reason)

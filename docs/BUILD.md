@@ -30,7 +30,7 @@ Benötigt Visual Studio 2022 Build Tools (C++-Workload) und CMake.
 
 | Modul | Befehl | Abhängigkeiten (nicht im Repo) |
 |---|---|---|
-| FoveatedModul | `FoveatedModul\build.cmd` | `FoveatedModul\deps\`: nvapi, minhook, openxr (Header + Loader-NuGet), openvr, psvr2toolkit |
+| FoveatedModul | `FoveatedModul\build.cmd` | `FoveatedModul\deps\`: nvapi, minhook, openxr (Header), psvr2toolkit; OpenXR-Manifest und Standard-ini kommen aus `src\` |
 | mr-demo | `cmake -S mr-demo -B mr-demo\build -G "Visual Studio 17 2022" -A x64` und `cmake --build mr-demo\build --config Release` | openvr aus `FoveatedModul\deps\openvr` |
 | Toolkit-Eigenbau | `Toolkit-Eigenbau\build.cmd` | Fork von BnuuySolutions/PSVR2Toolkit in `Toolkit-Eigenbau\PSVR2Toolkit\` (eigenes Git, Branch `eigenbau`) |
 

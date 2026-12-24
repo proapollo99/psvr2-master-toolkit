@@ -1,5 +1,4 @@
 using System.IO.MemoryMappedFiles;
-using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using FramePacer.Core;
 
@@ -109,19 +108,15 @@ public static class HeadDot
         if (step == _ringStep) return;
         if (step == 0) { OpenVR.OverlayHide(_ring); _ringStep = 0; return; }
         if (_ring == 0) { Create("psvr2tools.kopfring", "PSVR2 Master Toolkit Ladekreis", RingM, 1001, out _ring); Place(_ring, RingM); }
-        Upload(_ring, RingImage(step / (double)RingSteps));
+        OpenVR.OverlayRaw(_ring, RingImage(step / (double)RingSteps), Px, Px);
         if (_ringStep == 0) OpenVR.OverlayShow(_ring);
         _ringStep = step;
     }
 
     static void Create(string key, string name, float width, uint order, out ulong handle)
     {
-        int e = OpenVR.OverlayCreate(key, name, out handle);
-        if (e != 0 || handle == 0) throw new InvalidOperationException("Einblendung abgelehnt (Fehler " + e + ")");
-        OpenVR.OverlayWidth(handle, width);
-        OpenVR.OverlayFlag(handle, OpenVR.OverlayFlagSortWithNonSceneOverlays, true);
-        OpenVR.OverlayFlag(handle, OpenVR.OverlayFlagVisibleInDashboard, true);
-        OpenVR.OverlaySortOrder(handle, order);   // über der Anleitungstafel
+        int e = OpenVR.OverlaySetup(key, name, width, order, out handle);   // 1000+: über der Anleitungstafel
+        if (handle == 0) throw new InvalidOperationException("Einblendung abgelehnt (Fehler " + e + ")");
     }
 
     /// <summary>Abstand des Punkts im Menü: knapp vor der angeschauten Fläche (dahinter verdeckt sie ihn, viel davor schielt man).
@@ -142,13 +137,6 @@ public static class HeadDot
         OpenVR.OverlayRelativeTo(handle, 0, new float[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -m });
     }
 
-    static void Upload(ulong handle, byte[] img)
-    {
-        var pin = GCHandle.Alloc(img, GCHandleType.Pinned);
-        try { OpenVR.OverlayRaw(handle, pin.AddrOfPinnedObject(), Px, Px); }
-        finally { pin.Free(); }
-    }
-
     static void Warn(Exception ex)
     {
         if (!_failed) AppLog.Warn("Punkt in der Brille: " + ex.Message);
@@ -159,7 +147,7 @@ public static class HeadDot
     {
         try
         {
-            if (!OpenVR.Connected || !OpenVR.OverlayAvailable) { _handle = _ring = 0; _shown = false; _ringStep = 0; return; }
+            if (!OpenVR.Connected || OpenVR.Closing || !OpenVR.OverlayAvailable) { _handle = _ring = 0; _shown = false; _ringStep = 0; return; }
             bool dashboard = false, released = false;
             if (_on)
             {
@@ -185,7 +173,7 @@ public static class HeadDot
             if (_shown) return;
             Create("psvr2tools.kopfpunkt", "PSVR2 Master Toolkit Punkt", DotM, 1000, out _handle);
             Place(_handle, DotM);
-            Upload(_handle, Image());
+            OpenVR.OverlayRaw(_handle, Image(), Px, Px);
             OpenVR.OverlayShow(_handle);
             _shown = true;
             _failed = false;

@@ -11,7 +11,15 @@ public static class NativeFoveated
 {
     public static string IRacingIni => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "iRacing", "rendererDX11OpenXR.ini");
     public static bool IRacingInstalled => File.Exists(IRacingIni);
-    public static bool IRacingSimRunning => Process.GetProcesses().Any(p => { try { return p.ProcessName.StartsWith("iRacingSim", StringComparison.OrdinalIgnoreCase); } catch { return false; } });
+    public static bool IRacingSimRunning
+    {
+        get
+        {
+            var all = Process.GetProcesses();
+            try { return all.Any(p => { try { return p.ProcessName.StartsWith("iRacingSim", StringComparison.OrdinalIgnoreCase); } catch { return false; } }); }
+            finally { foreach (var p in all) p.Dispose(); }
+        }
+    }
 
     public sealed record IRacingState(bool OpenXr, int VrMode, bool AllowEye, bool ShowEye)
     {

@@ -29,21 +29,19 @@ struct CameraCalibration {
   float cx = 0.0f;
   float cy = 0.0f;
   DistortionParameters params = {{0}};
-  bool loaded = false;
 };
 
 class HmdDeviceCamera : public vr::IVRCameraComponent {
 public:
   HmdDeviceCamera();
   static HmdDeviceCamera *Instance();
-  void LoadCalibration();
+  bool LoadCalibration();
   void UploadBC4(uint64_t tickTime, uint8_t *data);
   bool CameraStreamEnabled();
   void SetUserBit(CameraUser user, bool enable);
   bool LoadCalibrationFromShareManager();
 
-  DistortionParameters distortionParameters;
-  double fittedCoefficients[2][8];
+  double fittedCoefficients[2][8] = {};
   CameraCalibration m_calibration[2];
   vr::IVRBlockQueue *pVRBlockQueue = nullptr;
   vr::PropertyContainerHandle_t blockQueueHandle;

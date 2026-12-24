@@ -28,7 +28,12 @@ DriverHostProxy *DriverHostProxy::Instance() {
 
 void DriverHostProxy::SetDriverHost(vr::IVRServerDriverHost *pDriverHost) { m_pDriverHost = pDriverHost; }
 
-void DriverHostProxy::AddEventHandler(void (*pfnEventHandler)(vr::VREvent_t *)) { m_pfnEventHandlers.push_back(pfnEventHandler); }
+void DriverHostProxy::AddEventHandler(void (*pfnEventHandler)(vr::VREvent_t *)) {
+  // Activate kann erneut laufen: jeden Handler nur einmal
+  if (std::find(m_pfnEventHandlers.begin(), m_pfnEventHandlers.end(), pfnEventHandler) == m_pfnEventHandlers.end()) {
+    m_pfnEventHandlers.push_back(pfnEventHandler);
+  }
+}
 
 bool DriverHostProxy::TrackedDeviceAdded(const char *pchDeviceSerialNumber, vr::ETrackedDeviceClass eDeviceClass, vr::ITrackedDeviceServerDriver *pDriver) {
   if (Util::StartsWith(pchDeviceSerialNumber, "playstation_vr2_sense_controller_") &&

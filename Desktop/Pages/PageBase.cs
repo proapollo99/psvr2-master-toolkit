@@ -35,26 +35,23 @@ public abstract class PageBase : UserControl
     protected abstract void Build();
     protected void Add(UIElement e) => Body.Children.Add(e);
     public virtual void OnShown() => Refresh();
+    /// <summary>SteamVR beendet sich: laufende Tests abbrechen.</summary>
+    public virtual void OnSteamVrQuit() { }
 
-    protected void Set(string key, int value, int def, string reason) => _ = Controls.Ui.Guard(async () =>
+    protected void Set(string key, int value, int def, string reason) =>
+        Write(key, value, value == def, $"{reason}-{value}", $"{reason} = {value}");
+
+    protected void SetBool(string key, bool value, bool def, string reason) =>
+        Write(key, value, value == def, $"{reason}-{(value ? "an" : "aus")}", $"{reason} {(value ? "an" : "aus")}");
+
+    void Write(string key, JsonNode value, bool isDefault, string backup, string log) => _ = Controls.Ui.Guard(async () =>
     {
-        await Task.Run(() => VrConfig.Update($"{reason}-{value}", c =>
+        await Task.Run(() => VrConfig.Update(backup, c =>
         {
             var x = VrConfig.Section(c, Sec, true);
-            if (value == def) x.Remove(key); else x[key] = value;
+            if (isDefault) x.Remove(key); else x[key] = value;
         }));
-        AppLog.Ok($"Controller & Vibration: {reason} = {value}.");
-        Refresh();
-    });
-
-    protected void SetBool(string key, bool value, bool def, string reason) => _ = Controls.Ui.Guard(async () =>
-    {
-        await Task.Run(() => VrConfig.Update($"{reason}-{(value ? "an" : "aus")}", c =>
-        {
-            var x = VrConfig.Section(c, Sec, true);
-            if (value == def) x.Remove(key); else x[key] = value;
-        }));
-        AppLog.Ok($"Controller & Vibration: {reason} {(value ? "an" : "aus")}.");
+        AppLog.Ok($"Controller & Vibration: {log}.");
         Refresh();
     });
 }

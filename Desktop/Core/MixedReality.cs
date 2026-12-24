@@ -96,7 +96,7 @@ public static class MixedReality
     {
         logFile ??= HmdProbe.LogFile;
         if (!File.Exists(logFile)) return;
-        using var reader = new StreamReader(new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        using var reader = new StreamReader(SteamVr.OpenShared(logFile));
         var text = CalibrationFromLog(Lines(reader));
         if (text == null || (HasCalibration && File.ReadAllText(CalibrationFile) == text)) return;
         Directory.CreateDirectory(Dir);
@@ -202,9 +202,7 @@ public static class MixedReality
     /// <summary>Gibt ein Programm frei. Anti-Cheat und 32 Bit werden abgelehnt (wie beim Foveated-Layer).</summary>
     public static void Allow(string exePath)
     {
-        var ac = Foveated.FindAntiCheat(Path.GetDirectoryName(exePath));
-        if (ac.Count > 0) throw new InvalidOperationException($"Anti-Cheat gefunden ({string.Join(", ", ac)}) – Freigabe abgelehnt, sonst droht eine Sperre.");
-        if (!Foveated.Is64Bit(exePath)) throw new InvalidOperationException("32-Bit-Programm – nicht unterstützt.");
+        Foveated.RequireSafe(exePath);
         SaveAllowed(Allowed().Append(Path.GetFileName(exePath)));
         AppLog.Ok($"{Path.GetFileName(exePath)} für Mixed Reality freigegeben.");
     }

@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace FramePacer.Core;
 
-/// <summary>Leitet aus einer Messung Hz und Aufloesung pro Spiel ab (gleiche Regeln wie die Konsolenversion).</summary>
+/// <summary>Leitet aus einer Messung Hz und Aufloesung pro Spiel ab.</summary>
 public static class Optimizer
 {
     public const int MinAppRes = 90;      // nie unter 90 % der globalen (Display-nativen) Aufloesung

@@ -1,6 +1,13 @@
 #include "hmd_driver_loader.h"
 
+#include <bcrypt.h>
 #include <shlwapi.h>
+
+#include <format>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
 
 #define HMD_DLL_NAME L"driver_playstation_vr2_orig.dll"
 // Just in case people fuck up renaming a file, somehow.
@@ -36,6 +43,32 @@ HmdDriverLoader *HmdDriverLoader::Instance() {
 }
 
 uintptr_t HmdDriverLoader::GetBaseAddress() { return reinterpret_cast<uintptr_t>(m_hModule); }
+
+// The fixed hook offsets are only valid for this exact Sony DLL (same hash as Installer/Installieren.ps1).
+bool HmdDriverLoader::IsSupportedDll() {
+  wchar_t path[MAX_PATH] = {0};
+  if (!m_hModule) {
+    return false;
+  }
+  DWORD length = GetModuleFileNameW(m_hModule, path, MAX_PATH);
+  if (length == 0 || length >= MAX_PATH) {
+    return false;
+  }
+
+  std::ifstream file(path, std::ios::binary);
+  std::vector<char> data{std::istreambuf_iterator<char>(file), {}};
+  unsigned char hash[32] = {0};
+  if (data.empty() || BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, reinterpret_cast<PUCHAR>(data.data()), static_cast<ULONG>(data.size()), hash,
+                                 sizeof(hash)) != 0) {
+    return false;
+  }
+
+  std::string hex;
+  for (unsigned char byte : hash) {
+    hex += std::format("{:02X}", byte);
+  }
+  return hex == "AA0E1202420FE0014D8CC0634EFD02BA23F7C292EA9099D7BEFB09B4CCFD77E6";
+}
 
 bool HmdDriverLoader::LoadHmdDll(bool useAltName) {
   wchar_t pszHmdDllPath[MAX_PATH] = {0};

@@ -29,28 +29,23 @@ public static class Nvml
     // Bremsgruende (nvml.h)
     const ulong SwPowerCap = 0x4, HwSlowdown = 0x8, SwThermal = 0x20, HwThermal = 0x40, HwPowerBrake = 0x80;
 
-    static IntPtr _dev; static bool _ok, _tried;
+    static IntPtr _dev;
+    static readonly Lazy<bool> _ok = new(Init);   // parallele Aufrufer warten, bis die Initialisierung fertig ist
     public static string Name { get; private set; } = "";
     public static string Driver { get; private set; } = "";
 
-    public static bool Available
+    public static bool Available => _ok.Value;
+
+    static bool Init()
     {
-        get
+        try
         {
-            if (_tried) return _ok;
-            _tried = true;
-            try
-            {
-                _ok = nvmlInit_v2() == 0 && nvmlDeviceGetHandleByIndex_v2(0, out _dev) == 0;
-                if (_ok)
-                {
-                    var sb = new StringBuilder(96); nvmlDeviceGetName(_dev, sb, 96); Name = sb.ToString();
-                    sb.Clear(); nvmlSystemGetDriverVersion(sb, 96); Driver = sb.ToString();
-                }
-            }
-            catch (DllNotFoundException) { _ok = false; }
-            return _ok;
+            if (nvmlInit_v2() != 0 || nvmlDeviceGetHandleByIndex_v2(0, out _dev) != 0) return false;
+            var sb = new StringBuilder(96); nvmlDeviceGetName(_dev, sb, 96); Name = sb.ToString();
+            sb.Clear(); nvmlSystemGetDriverVersion(sb, 96); Driver = sb.ToString();
+            return true;
         }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return false; }
     }
 
     public sealed class Sample

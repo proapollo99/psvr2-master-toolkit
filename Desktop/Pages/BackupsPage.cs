@@ -7,7 +7,7 @@ using FramePacer.Core;
 
 namespace FramePacer.App.Pages;
 
-/// <summary>Sicherungen ansehen und zurückspielen (gleiches Format wie die Konsolenversion).</summary>
+/// <summary>Sicherungen ansehen und zurückspielen.</summary>
 public sealed class BackupsPage : PageBase
 {
     public override string Title => "Sicherungen";

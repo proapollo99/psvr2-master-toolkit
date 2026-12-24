@@ -266,7 +266,7 @@ public sealed class Measurement
         }
         finally { VrLink.Release(); }
 
-        // ---- Speichern (gleiches Format wie die Konsolenversion)
+        // ---- Speichern
         try
         {
             Directory.CreateDirectory(Paths.Messungen);
@@ -289,13 +289,20 @@ public sealed class Measurement
         return m;
     }
 
+    static readonly Dictionary<string, MeasureResult> _read = new();   // Messdateien aendern sich nicht
+
     public static List<MeasureResult> History()
     {
         if (!Directory.Exists(Paths.Messungen)) return new();
         var list = new List<MeasureResult>();
         foreach (var f in Directory.GetFiles(Paths.Messungen, "*.json").OrderByDescending(x => x))
         {
-            try { var r = JsonSerializer.Deserialize<MeasureResult>(File.ReadAllText(f)); r.Datei = f; list.Add(r); } catch { }
+            try
+            {
+                if (!_read.TryGetValue(f, out var r)) { r = JsonSerializer.Deserialize<MeasureResult>(File.ReadAllText(f)); r.Datei = f; _read[f] = r; }
+                list.Add(r);
+            }
+            catch { }
         }
         return list;
     }

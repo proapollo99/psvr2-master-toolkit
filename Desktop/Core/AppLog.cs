@@ -72,7 +72,7 @@ public static class Paths
     {
         var d = new DirectoryInfo(AppContext.BaseDirectory);
         for (var cur = d; cur != null; cur = cur.Parent)
-            if (File.Exists(Path.Combine(cur.FullName, "PSVR2-Master-Toolkit.root")) || File.Exists(Path.Combine(cur.FullName, "PSVR2-Tools.root")) || Directory.Exists(Path.Combine(cur.FullName, "FoveatedModul")) || File.Exists(Path.Combine(cur.FullName, "PSVR2-FramePacer.ps1")))
+            if (File.Exists(Path.Combine(cur.FullName, "PSVR2-Master-Toolkit.root")) || File.Exists(Path.Combine(cur.FullName, "PSVR2-Tools.root")) || Directory.Exists(Path.Combine(cur.FullName, "FoveatedModul")))
                 return cur.FullName;
         return d.FullName;
     }

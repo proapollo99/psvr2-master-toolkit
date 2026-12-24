@@ -25,13 +25,6 @@ Toolkit-Eigenbau/installiert.json
 # Fertige Fremdprogramme
 Werkzeuge/
 
-# Testlaeufe des Foveated-Moduls (Binaerdateien, Logs)
-FoveatedModul/test/*.exe
-FoveatedModul/test/*.dll
-FoveatedModul/test/*.csv
-FoveatedModul/test/*.txt
-FoveatedModul/test/*.log
-
 # Editor
 .vs/
 *.user
@@ -62,3 +55,4 @@ HandTracking/**/*.vor-*
 HandTracking/**/*.pkl
 HandTracking/**/*.mp4
 HandTracking/**/*.npy
+HandTracking/einstellungen.json

@@ -110,7 +110,7 @@ regions = 2              # gezeichnete Aussparungen
 1. `enabled = false` in der INI (ohne Neustart, nach etwa 1 s).
 2. Umgebungsvariable `DISABLE_XR_APILAYER_MR_REGION=1` (der Loader lädt den Layer dann nicht).
 3. Registry-Wert unter `HKCU\Software\Khronos\OpenXR\1\ApiLayers\Implicit` mit dem Pfad
-   `<MR>\bin\XR_APILAYER_mr_region.json` entfernen (macht `Deinstallieren-MR-Layer.ps1`).
+   `<MR>\bin\XR_APILAYER_mr_region.json` entfernen (macht „Entfernen“ in der App).
 
 ## Anbindung an die vorhandenen Teile der App
 

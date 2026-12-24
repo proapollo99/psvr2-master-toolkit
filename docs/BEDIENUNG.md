@@ -107,7 +107,3 @@ Unten im Menü schaltet **Standard / Erweitert** zwischen der kurzen und der vol
 | `Strg+Alt+R` | Raumkalibrierung |
 
 Jede Aktion bestätigt sich per Sprachansage. Die vollständige Liste steht in der App unter **Einrichtung**.
-
-## Konsolenversion
-
-`Start.cmd` startet die ältere PowerShell-Konsolenversion (`PSVR2-FramePacer.ps1`, PowerShell 7). Sie nutzt dasselbe Sicherungsformat.

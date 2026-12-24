@@ -223,6 +223,18 @@ struct ViewInfo {
     float floorY = 0.0f;
 };
 
+// Lage dieses Auges im gemeinsamen Blickfeld beider Augen: {x, y, Breite, Hoehe}
+inline void EyeRect(const ViewInfo& view, float out[4]) {
+    const float refL = std::tan(view.unionFov.angleLeft), refR = std::tan(view.unionFov.angleRight);
+    const float refU = std::tan(view.unionFov.angleUp), refD = std::tan(view.unionFov.angleDown);
+    const float tanL = std::tan(view.fov.angleLeft), tanR = std::tan(view.fov.angleRight);
+    const float tanU = std::tan(view.fov.angleUp), tanD = std::tan(view.fov.angleDown);
+    out[0] = (tanL - refL) / (refR - refL);
+    out[1] = (refU - tanU) / (refU - refD);
+    out[2] = (tanR - tanL) / (refR - refL);
+    out[3] = (tanU - tanD) / (refU - refD);
+}
+
 // Wo erscheint eine am Raumpunkt festgelegte Form in diesem Auge? Ein Schild, das dem Punkt zugewandt bleibt:
 // Mitte = Bildpunkt des Raumpunkts, Groesse umgekehrt zur Tiefe (bei anchorDist wie gespeichert). false: hinter
 // dem Kopf oder zu nah. Alle anderen Formen (und noch nicht festgelegte) bleiben unveraendert am Kopf.
@@ -236,13 +248,11 @@ inline bool Place(const region::Region& r, const ViewInfo& view, region::Region&
         for (int c = 0; c < 4; ++c) clip[row] += view.viewProj.m[c * 4 + row] * p[c];
     }
     if (!(clip[3] > 0.1f)) return false;  // auch NaN
-    const float refL = std::tan(view.unionFov.angleLeft), refR = std::tan(view.unionFov.angleRight);
-    const float refU = std::tan(view.unionFov.angleUp), refD = std::tan(view.unionFov.angleDown);
-    const float tanL = std::tan(view.fov.angleLeft), tanR = std::tan(view.fov.angleRight);
-    const float tanU = std::tan(view.fov.angleUp), tanD = std::tan(view.fov.angleDown);
+    float eye[4];
+    EyeRect(view, eye);
     const float fx = 0.5f * clip[0] / clip[3] + 0.5f, fy = 0.5f - 0.5f * clip[1] / clip[3];  // Anteil im Auge, y von oben
-    out.x = ((tanL - refL) + fx * (tanR - tanL)) / (refR - refL);
-    out.y = ((refU - tanU) + fy * (tanU - tanD)) / (refU - refD);
+    out.x = eye[0] + fx * eye[2];
+    out.y = eye[1] + fy * eye[3];
     const float scale = std::clamp(r.anchorDist / clip[3], 0.05f, 20.0f);
     out.width = r.width * scale;
     out.height = r.height * scale;
@@ -391,14 +401,10 @@ private:
 
     void Screen(ID3D11DeviceContext* context, const region::Region& r, const ViewInfo& view, const float color[4],
                 float border) {
-        const float refL = std::tan(view.unionFov.angleLeft), refR = std::tan(view.unionFov.angleRight);
-        const float refU = std::tan(view.unionFov.angleUp), refD = std::tan(view.unionFov.angleDown);
-        const float tanL = std::tan(view.fov.angleLeft), tanR = std::tan(view.fov.angleRight);
-        const float tanU = std::tan(view.fov.angleUp), tanD = std::tan(view.fov.angleDown);
         MaskConstants c{};
         const float rect[4] = {r.x, r.y, r.width * 0.5f, r.height * 0.5f};
-        const float uv[4] = {(tanL - refL) / (refR - refL), (refU - tanU) / (refU - refD), (tanR - tanL) / (refR - refL),
-                             (tanU - tanD) / (refU - refD)};
+        float uv[4];
+        EyeRect(view, uv);
         const float params[4] = {r.feather, r.invert ? 1.0f : 0.0f, view.width, view.height};
         std::memcpy(c.rect, rect, sizeof(rect));
         std::memcpy(c.uvXform, uv, sizeof(uv));

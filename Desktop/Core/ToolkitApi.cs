@@ -111,7 +111,7 @@ public static class ToolkitApi
             if (_users == 0 || _image == null) return null;
             try
             {
-                if (!_image(out var p, timeoutMs) && p == IntPtr.Zero) return null;
+                _image(out var p, timeoutMs);
                 if (p == IntPtr.Zero) return null;
                 var img = new byte[EyeImageW * EyeImageH];
                 Marshal.Copy(p + 0x100, img, 0, img.Length);   // 0x100 Bytes Kopf ueberspringen (wie das Toolkit-Testprogramm)

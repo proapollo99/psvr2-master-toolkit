@@ -19,7 +19,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>de</SatelliteResourceLanguages>
-    <Version>2.12.8</Version>
+    <Version>2.13.0</Version>
     <!-- Installer legt eine eigene .NET-Laufzeit in App\dotnet ab (kein Download noetig); fehlt sie, gilt die installierte -->
     <AppHostDotNetSearch>AppRelative;Global;EnvironmentVariable</AppHostDotNetSearch>
     <AppHostRelativeDotNet>dotnet</AppHostRelativeDotNet>
@@ -32,7 +32,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Gemeinsame OpenVR-Anbindung (auch von der Konsolenversion genutzt) -->
+    <!-- OpenVR-Anbindung -->
     <Compile Include="..\OpenVRBridge.cs" Link="Core\OpenVRBridge.cs" />
     <Resource Include="app.ico" />
   </ItemGroup>

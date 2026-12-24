@@ -2,6 +2,16 @@
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
 
+## [2.13.0] – 2026-12-24
+### Behoben
+- App beendet die OpenVR-Verbindung, wenn SteamVR sich schließt (vorher wurde sie hart beendet).
+- Deinstallation stellt den Sony-Treiber zuverlässig wieder her; ein Update bricht bei laufendem Spiel nicht mehr halb ab.
+- Treiber: Speicherfehler beim Controller, Endlos-Warten beim Start und abgeschnittene Verzerrungswerte der rechten Kamera; SHA-256-Prüfung der Sony-DLL.
+### Entfernt
+- PowerShell-Konsolenversion, OpenVR-/OpenXR-Testszenen, ungenutzte Testschalter und toter Code.
+
+Noch nicht mit Brille getestet.
+
 ## [2.12.8] – 2026-12-24
 ### Neu
 - Schalter „Blickpunkt anzeigen“ auf der Seite „Blick & Lidschlag“ (Standard: aus; noch nicht mit Brille getestet).

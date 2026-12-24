@@ -48,7 +48,8 @@ function Find-SteamPath {
            (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam' -ErrorAction SilentlyContinue).InstallPath,
            'C:\Program Files (x86)\Steam', 'C:\Program Files\Steam') |
          Where-Object { $_ } | ForEach-Object { ($_ -replace '/', '\').TrimEnd('\') }
-    foreach ($p in $c) { if ((Test-Path (Join-Path $p 'steam.exe')) -or (Test-Path (Join-Path $p 'config'))) { return $p } }
+    # kein Join-Path: wirft bei fehlendem Laufwerk
+    foreach ($p in $c) { if ((Test-Path "$p\steam.exe") -or (Test-Path "$p\config")) { return $p } }
     return $null
 }
 
@@ -57,8 +58,16 @@ Step 1 'Voraussetzungen pruefen' 'Steam, SteamVR und die PlayStation VR2 App mue
 if (-not $SteamBin) {
     $steam = Find-SteamPath
     if (-not $steam) { Fail 'Steam nicht gefunden. Bitte Steam installieren und erneut starten.'; Pause-Key 'Beenden'; exit 2 }
-    $SteamBin = Join-Path $steam 'steamapps\common\PlayStation VR2 App\SteamVR_Plug-In\bin\win64'
-    if (-not (Test-Path (Join-Path $steam 'steamapps\common\SteamVR'))) { Warn 'SteamVR scheint nicht installiert – bitte in Steam „SteamVR“ installieren.' } else { Ok 'SteamVR gefunden.' }
+    # App und SteamVR koennen in einer zweiten Steam-Bibliothek liegen (libraryfolders.vdf)
+    $libs = @($steam)
+    $vdf = Join-Path $steam 'steamapps\libraryfolders.vdf'
+    if (Test-Path -LiteralPath $vdf) { $libs += [regex]::Matches((Get-Content -LiteralPath $vdf -Raw -Encoding UTF8), '"path"\s+"([^"]+)"') | ForEach-Object { $_.Groups[1].Value.Replace('\\', '\') } }
+    # [IO.Path]::Combine: Join-Path bricht bei einem nicht mehr vorhandenen Laufwerk ab
+    function In-Library($rel) { $libs | ForEach-Object { [IO.Path]::Combine($_, "steamapps\common\$rel") } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1 }
+    $app = 'PlayStation VR2 App\SteamVR_Plug-In\bin\win64'
+    $SteamBin = In-Library $app
+    if (-not $SteamBin) { $SteamBin = Join-Path $steam "steamapps\common\$app" }
+    if (-not (In-Library 'SteamVR')) { Warn 'SteamVR scheint nicht installiert – bitte in Steam „SteamVR“ installieren.' } else { Ok 'SteamVR gefunden.' }
 }
 $drv = Join-Path $SteamBin 'driver_playstation_vr2.dll'
 $orig = Join-Path $SteamBin 'driver_playstation_vr2_orig.dll'
@@ -104,7 +113,7 @@ Ok 'Installationsdateien entpackt.'
 $stamp = Get-Date -Format 'yyyy-MM-dd_HH-mm-ss-fff'
 $bk = Join-Path $InstallRoot "Backups\${stamp}_installation"
 New-Item -ItemType Directory -Force $bk | Out-Null
-$manifest = @{ Datum = (Get-Date).ToString('s'); SteamBin = $SteamBin; Vorher = @(); Neu = @() }
+$manifest = @{ Datum = (Get-Date).ToString('s'); SteamBin = $SteamBin; SteamPath = $steam; Vorher = @(); Neu = @() }
 if ($doDriver) {
     foreach ($f in @('driver_playstation_vr2.dll','driver_playstation_vr2_orig.dll') + $ToolkitFiles) {
         $p = Join-Path $SteamBin $f
@@ -112,6 +121,9 @@ if ($doDriver) {
     }
     Ok "Sicherung angelegt: $bk"
 }
+# Manifest schon vor dem Tausch schreiben: auch nach einem Abbruch findet die Deinstallation die Sicherung
+$manifest.Treiber = $doDriver
+$manifest | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $bk 'installation.json')
 
 # ------------------------------------------------------------------ 4. Toolkit
 Step 4 'PSVR2 Toolkit installieren' 'Eigenbau-Treiber (mit erweiterten Einstellungen) + offizielle Toolkit-Dateien. Die CAPI bleibt die offizielle – volle Kompatibilitaet.'
@@ -146,25 +158,28 @@ $manifest | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $bk 'installa
 # ------------------------------------------------------------------ 5. App
 Step 5 'App installieren' 'PSVR2 Master Toolkit mit eigener .NET-Laufzeit (kein Download), Einrichtungsprogramm und Foveated-Modul.'
 Get-Process PSVR2-Master-Toolkit, PSVR2-Tools -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$InstallRoot*" } | Stop-Process -Force -ErrorAction SilentlyContinue
-# Einstellungen und Spielelisten des Foveated-Moduls ueberleben ein Update: vor dem Ersetzen sichern, danach zurueck
-$keepFoveated = 'psvr2_foveated.ini', 'psvr2_foveated_xr_apps.txt', 'psvr2_foveated_openvr_games.txt'
-foreach ($d in @('App','Werkzeuge','FoveatedModul')) {
+foreach ($d in @('App','Werkzeuge')) {
     $src = Join-Path $tmp $d
     if (Test-Path $src) {
         $dst = Join-Path $InstallRoot $d
-        $saved = @{}
-        if ($d -eq 'FoveatedModul') {
-            foreach ($f in $keepFoveated) { $p = Join-Path $dst "bin\$f"; if (Test-Path -LiteralPath $p) { $saved[$f] = [IO.File]::ReadAllBytes($p) } }
-        }
         if (Test-Path $dst) { Remove-Item -LiteralPath $dst -Recurse -Force }
         Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
-        foreach ($f in $saved.Keys) { [IO.File]::WriteAllBytes((Join-Path $dst "bin\$f"), $saved[$f]) }
-        if ($saved.Count -gt 0) { Ok "Foveated-Einstellungen und Spielelisten beibehalten ($($saved.Count) Datei(en))." }
     }
 }
-Copy-Item -LiteralPath (Join-Path $tmp 'Toolkit-Eigenbau\Treiber') -Destination (Join-Path $InstallRoot 'Toolkit-Eigenbau') -Recurse -Force
+# Foveated-Modul Datei fuer Datei ersetzen: ein laufendes Spiel haelt die DLL fest, Einstellungen und Spielelisten bleiben
+$fvTo = Join-Path $InstallRoot 'FoveatedModul\bin'
+New-Item -ItemType Directory -Force $fvTo | Out-Null
+foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $tmp 'FoveatedModul\bin') -File)) {
+    $t = Join-Path $fvTo $f.Name
+    if ($f.Name -eq 'psvr2_foveated.ini' -and (Test-Path -LiteralPath $t)) { continue }
+    try { Copy-Item -LiteralPath $f.FullName -Destination $t -Force } catch { Warn "Foveated-Datei $($f.Name) nicht ersetzbar (laeuft ein Spiel?): $($_.Exception.Message)" }
+}
+$eb = Join-Path $InstallRoot 'Toolkit-Eigenbau'
+New-Item -ItemType Directory -Force $eb | Out-Null   # ohne Zielordner landete die DLL direkt darin statt in Treiber\
+Copy-Item -LiteralPath (Join-Path $tmp 'Toolkit-Eigenbau\Treiber') -Destination $eb -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $tmp 'Toolkit-Eigenbau\LICENSE-PSVR2Toolkit.txt') -Destination $eb -Force
 Set-Content -LiteralPath (Join-Path $InstallRoot 'PSVR2-Master-Toolkit.root') -Value 'Installationsordner von PSVR2 Master Toolkit' -Encoding UTF8
-foreach ($f in @('Deinstallieren.ps1','Deinstallieren.cmd','LIESMICH.txt')) { if (Test-Path (Join-Path $Here $f)) { Copy-Item -LiteralPath (Join-Path $Here $f) -Destination $InstallRoot -Force } }
+foreach ($f in @('Deinstallieren.ps1','Deinstallieren.cmd','LIESMICH.txt','LICENSE.txt')) { if (Test-Path (Join-Path $Here $f)) { Copy-Item -LiteralPath (Join-Path $Here $f) -Destination $InstallRoot -Force } }
 # Mixed-Reality-Layer: Dateien aus der App nach MixedReality\bin legen und anmelden (Gegenstueck zu Deinstallieren.ps1).
 # mr_region.ini bleibt unangetastet (ohne Datei und ohne allowed_apps zeichnet der Layer nichts). Fehlen die
 # Layer-Dateien, wird nichts angemeldet, damit kein Wert auf eine fehlende Datei zeigt.

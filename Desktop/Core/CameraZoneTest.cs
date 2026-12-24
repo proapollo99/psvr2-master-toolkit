@@ -242,6 +242,17 @@ public sealed class CameraZoneTest
         Judge(res);
         return res;
     }
+    /// <summary>Faellt ein Bereich gegenueber den anderen ab (Tracking oder Unruhe)?</summary>
+    internal static (bool pctBad, bool jitBad, double othersPct, double othersJit) Compare(ZoneStats z, IEnumerable<ZoneStats> others)
+    {
+        var o = others.ToList();
+        var oj = o.Select(x => x.JitterMm).Where(v => !double.IsNaN(v)).ToList();
+        double pct = o.Count > 0 ? o.Average(x => x.TrackedPct) : 100, jit = oj.Count > 0 ? oj.Average() : double.NaN;
+        return (z.TrackedPct < pct - 5 && z.TrackedPct < 95,
+                !double.IsNaN(z.JitterMm) && !double.IsNaN(jit) && z.JitterMm > 2.5 * jit && z.JitterMm > 0.5,
+                pct, jit);
+    }
+
     /// <summary>Vergleicht die vier Eck-Bereiche untereinander: faellt genau einer klar ab, ist seine Kamera verdaechtig.</summary>
     static void Judge(CameraTestResult r)
     {
@@ -257,12 +268,7 @@ public sealed class CameraZoneTest
         var bad = new List<string>();
         foreach (var z in measured)
         {
-            var others = measured.Where(o => o != z).ToList();
-            double othersPct = others.Average(o => o.TrackedPct);
-            var oj = others.Select(o => o.JitterMm).Where(v => !double.IsNaN(v)).ToList();
-            double othersJit = oj.Count > 0 ? oj.Average() : double.NaN;
-            bool pctBad = z.TrackedPct < othersPct - 5 && z.TrackedPct < 95;
-            bool jitBad = !double.IsNaN(z.JitterMm) && !double.IsNaN(othersJit) && z.JitterMm > 2.5 * othersJit && z.JitterMm > 0.5;
+            var (pctBad, jitBad, othersPct, othersJit) = Compare(z, measured.Where(o => o != z));
             if (pctBad || jitBad) bad.Add(z.Name + (pctBad ? $" (Tracking {z.TrackedPct:F0} % statt ~{othersPct:F0} %)" : "") + (jitBad ? $" (Unruhe {z.JitterMm:F2} mm statt ~{othersJit:F2} mm)" : ""));
         }
         if (bad.Count == 0)

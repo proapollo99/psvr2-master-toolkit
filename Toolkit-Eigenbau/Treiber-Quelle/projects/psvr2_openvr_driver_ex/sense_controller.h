@@ -294,6 +294,7 @@ public:
   void SetHandle(void *handle, int padHandle);
 
   void SendToDevice();
+  void DropHandle(void *failedHandle);
 
   static SenseController &GetLeftController() { return leftController; }
   static SenseController &GetRightController() { return rightController; }

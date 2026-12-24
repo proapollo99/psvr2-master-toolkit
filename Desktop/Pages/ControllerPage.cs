@@ -8,6 +8,8 @@ namespace FramePacer.App.Pages;
 /// <summary>Controller-Pruefung: Bluetooth-Verbindung und Kamera-Tracking der Sense-Controller live messen.</summary>
 public sealed class ControllerPage : PageBase
 {
+    public override void OnSteamVrQuit() { _cts?.Cancel(); _camCts?.Cancel(); }
+
     public override string Title => "Controller-Test";
     public override string Subtitle => "Prüfen, ob die Sense-Controller Verbindung und Tracking verlieren";
     public override string Icon => "";
@@ -22,7 +24,6 @@ public sealed class ControllerPage : PageBase
 
     public ControllerPage() { _status.Style = Ui.S("MutedText"); }
 
-    static void Detach(FrameworkElement e) { if (e.Parent is Panel p) p.Children.Remove(e); }
 
     protected override void Build()
     {
@@ -45,14 +46,14 @@ public sealed class ControllerPage : PageBase
             ? Ui.Buttons(Ui.Btn("Abbrechen", (_, _) => _cts?.Cancel()))
             : Ui.Buttons(Ui.Btn("Test starten", async (_, _) => await Start(), true, "Liest nur Daten aus SteamVR und dem Treiberprotokoll – ändert nichts")));
         ctl.Children.Add(new Border { Height = 10 });
-        Detach(_status); Detach(_live);
+        Ui.Detach(_status, _live);
         ctl.Children.Add(_status);
         ctl.Children.Add(_live);
         Add(Ui.Card("Verbindungstest", ctl, "Misst ca. 300-mal pro Sekunde und liest dazu die Meldungen des PSVR2-Treibers mit."));
 
         if (_result != null) Add(ResultCard());
 
-        Detach(_events);
+        Ui.Detach(_events);
         var ev = new StackPanel();
         ev.Children.Add(_events);
         if (_events.Children.Count == 0) _events.Children.Add(Ui.Status(Level.Info, "Noch keine Ereignisse."));
@@ -81,7 +82,7 @@ public sealed class ControllerPage : PageBase
         var sp = new StackPanel();
         bool busy = _camCts != null;
         _camInstr.Style = Ui.S("MutedText");
-        Detach(_camStep); Detach(_camHint); Detach(_camInstr); Detach(_camMap); Detach(_camLive);
+        Ui.Detach(_camStep, _camHint, _camInstr, _camMap, _camLive);
         if (busy)
         {
             sp.Children.Add(_camStep); sp.Children.Add(_camHint); sp.Children.Add(_camInstr);

@@ -84,7 +84,7 @@ void RegisterEyeResource(void* r, Layout l) {
     if (it == g_eyeRes.end() || it->second != l) { g_eyeRes[r] = l; Log("Augenbild registriert %p Layout %d", r, (int)l); }
     g_haveExact = true;
 }
-void ClearEyeResources() { std::unique_lock<std::shared_mutex> lk(g_eyeMx); g_eyeRes.clear(); g_haveExact = false; }
+void ForgetEyeResource(void* r) { std::unique_lock<std::shared_mutex> lk(g_eyeMx); g_eyeRes.erase(r); }
 
 // Liefert true, wenn die Textur ein Augenbild ist, und ihr Layout.
 static bool ClassifyEye(void* res, UINT w, UINT h, Layout& out) {
@@ -144,8 +144,15 @@ typedef void (*PFN_tk_deinit)();
 typedef bool (*PFN_tk_gaze)(hmd2_gaze_status_t*, uint32_t);
 
 static void GazeThread() {
-    HMODULE tk = LoadLibraryExW(L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\PlayStation VR2 App\\SteamVR_Plug-In\\bin\\win64\\psvr2_toolkit_capi.dll",
-                                nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    const std::wstring rel = L"\\steamapps\\common\\PlayStation VR2 App\\SteamVR_Plug-In\\bin\\win64\\psvr2_toolkit_capi.dll";
+    HMODULE tk = nullptr;
+    wchar_t reg[MAX_PATH]; DWORD size = sizeof(reg);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", RRF_RT_REG_SZ, nullptr, reg, &size) == ERROR_SUCCESS) {
+        std::wstring path = reg + rel;
+        for (auto& ch : path) if (ch == L'/') ch = L'\\';
+        tk = LoadLibraryExW(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    }
+    if (!tk) tk = LoadLibraryExW((L"C:\\Program Files (x86)\\Steam" + rel).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (!tk) { Log("PSVR2 Toolkit nicht gefunden - festes Foveated Rendering."); return; }
     auto init = (PFN_tk_init)GetProcAddress(tk, "psvr2_toolkit_init");
     auto deinit = (PFN_tk_deinit)GetProcAddress(tk, "psvr2_toolkit_deinit");
@@ -155,10 +162,11 @@ static void GazeThread() {
     hmd2_gaze_status_t s{};
     ULONGLONG lastValid = 0, lastLog = 0;
     while (g_gazeRun) {
-        if (!gaze(&s, 50)) continue;
+        bool got = gaze(&s, 50);
+        if (!got) Sleep(10);   // ohne Daten trotzdem weiter, damit der alte Blickpunkt verfaellt
         const auto& w = s.wearable;
         ULONGLONG now = GetTickCount64();
-        bool ok = w.is_gaze_dir_combined_valid == HMD2_GAZE_BOOL_TRUE;
+        bool ok = got && w.is_gaze_dir_combined_valid == HMD2_GAZE_BOOL_TRUE;
         if (ok) {
             Gaze g[2];
             for (int e = 0; e < 2; e++) {
@@ -227,7 +235,7 @@ static std::unordered_map<uint64_t, SrTex11> g_sr11;
 static std::mutex g_sr11Mx;
 
 static SrTex11* GetSr11(ID3D11Device* dev, UINT rtW, UINT rtH, Layout l) {
-    uint64_t k = ((uint64_t)rtW << 34) | ((uint64_t)rtH << 4) | (uint64_t)l;
+    uint64_t k = ((uint64_t)(uintptr_t)dev << 20) ^ ((uint64_t)rtW << 34) ^ ((uint64_t)rtH << 4) ^ (uint64_t)l;
     std::lock_guard<std::mutex> lk(g_sr11Mx);
     auto it = g_sr11.find(k);
     if (it != g_sr11.end()) return it->second.srrv ? &it->second : nullptr;

@@ -427,13 +427,7 @@ public:
     }
 
     bool CreatePipeline(ID3D11Device* device) {
-        ComPtr<ID3DBlob> vs, ps, log;
-        const size_t length = std::strlen(kShaderSource);
-        if (FAILED(D3DCompile(kShaderSource, length, "camera.hlsl", nullptr, nullptr, "VSMain", "vs_5_0", 0, 0, &vs, &log))) return false;
-        log.Reset();
-        if (FAILED(D3DCompile(kShaderSource, length, "camera.hlsl", nullptr, nullptr, "PSMain", "ps_5_0", 0, 0, &ps, &log))) return false;
-        if (FAILED(device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &vs_))) return false;
-        if (FAILED(device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &ps_))) return false;
+        if (!MakeShaders(device, kShaderSource, "camera.hlsl", vs_, ps_)) return false;
         D3D11_BUFFER_DESC bd{};
         bd.ByteWidth = sizeof(Constants);
         bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;

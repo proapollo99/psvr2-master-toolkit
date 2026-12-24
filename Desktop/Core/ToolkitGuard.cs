@@ -14,8 +14,7 @@ public sealed record TkStatus(TkState State, string Text, Level Level, bool CanR
 /// Hat Sony den Treiber wirklich aktualisiert, wird NICHT automatisch eingesetzt (die Toolkit-Hooks passen dann nicht).</summary>
 public static class ToolkitGuard
 {
-    public static string BinOverride;   // nur fuer Selbsttests (Testordner statt echter Installation)
-    public static string BinDir => BinOverride ?? Path.Combine(SteamVr.SteamPath, @"steamapps\common\PlayStation VR2 App\SteamVR_Plug-In\bin\win64");
+    public static string BinDir => Path.Combine(SteamVr.SteamPath, @"steamapps\common\PlayStation VR2 App\SteamVR_Plug-In\bin\win64");
     static string Driver => Path.Combine(BinDir, "driver_playstation_vr2.dll");
     static string Orig => Path.Combine(BinDir, "driver_playstation_vr2_orig.dll");
     static string BuildDir => Path.Combine(Paths.Root, "Toolkit-Eigenbau");
@@ -38,7 +37,7 @@ public static class ToolkitGuard
 
     static string Hash(string f)
     {
-        using var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var s = SteamVr.OpenShared(f);
         return Convert.ToHexString(SHA256.HashData(s));
     }
 
@@ -68,10 +67,11 @@ public static class ToolkitGuard
             if (!File.Exists(Driver)) return new(TkState.Unbekannt, "PlayStation VR2 App nicht gefunden.", Level.Warn, false);
             // Zwischenspeicher nur, solange Ordner, Treiber und Original unveraendert sind
             var fi = new FileInfo(Driver); var fo = new FileInfo(Orig);
-            var key = $"{BinDir}|{fi.LastWriteTimeUtc.Ticks}|{fi.Length}|{(fo.Exists ? fo.LastWriteTimeUtc.Ticks + "/" + fo.Length : "-")}";
+            var key = $"{BinDir}|{fi.LastWriteTimeUtc.Ticks}|{fi.Length}|{(fo.Exists ? fo.LastWriteTimeUtc.Ticks + "/" + fo.Length : "-")}|{File.GetLastWriteTimeUtc(EigenbauDll).Ticks}|{File.GetLastWriteTimeUtc(StateFile).Ticks}";
             if (_cache != null && key == _cacheKey) return _cache;
-            _cacheKey = key;
-            return _cache = CheckCore();
+            var st = CheckCore();
+            (_cache, _cacheKey) = (st, key);   // Schluessel erst mit fertigem Ergebnis: Check laeuft auch im Hintergrund
+            return st;
         }
         catch (Exception ex) { return new(TkState.Unbekannt, "Toolkit-Prüfung fehlgeschlagen: " + ex.Message, Level.Warn, false); }
     }
@@ -110,17 +110,21 @@ public static class ToolkitGuard
         if (!st.CanReinstall) throw new InvalidOperationException("Wiedereinsetzen ist in diesem Zustand nicht sicher: " + st.Text);
         bool wasRunning = SteamVr.Running;
         if (wasRunning) { AppLog.Info("SteamVR wird für den Toolkit-Tausch beendet ..."); await SteamVr.Stop(); }
-        await Task.Run(() =>
+        try
         {
-            var bk = Path.Combine(Paths.Backups, $"{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}_vor-toolkit-wiederherstellung");
-            Directory.CreateDirectory(bk);
-            File.Copy(Driver, Path.Combine(bk, "driver_playstation_vr2.dll"));
-            // Sonys Datei (bzw. aelterer Eigenbau) an Treiber-Stelle: gesichert, dann den Eigenbau einsetzen
-            File.Copy(EigenbauDll, Driver, true);
-        });
-        _cache = null;
-        Register();   // neuen Eigenbau und Sonys Original als "bekannt gut" merken
-        AppLog.Ok("Eigenbau des PSVR2 Toolkits wieder eingesetzt.");
-        if (wasRunning) await SteamVr.Restart();
+            await Task.Run(() =>
+            {
+                if (SteamVr.Running) throw new InvalidOperationException("SteamVR läuft noch – Treiber nicht getauscht. SteamVR beenden und erneut versuchen.");
+                var bk = Path.Combine(Paths.Backups, $"{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}_vor-toolkit-wiederherstellung");
+                Directory.CreateDirectory(bk);
+                File.Copy(Driver, Path.Combine(bk, "driver_playstation_vr2.dll"));
+                // Sonys Datei (bzw. aelterer Eigenbau) an Treiber-Stelle: gesichert, dann den Eigenbau einsetzen
+                File.Copy(EigenbauDll, Driver, true);
+            });
+            _cache = null;
+            Register();   // neuen Eigenbau und Sonys Original als "bekannt gut" merken
+            AppLog.Ok("Eigenbau des PSVR2 Toolkits wieder eingesetzt.");
+        }
+        finally { if (wasRunning) await SteamVr.Restart(); }   // auch nach einem Fehler nicht beendet zuruecklassen
     }
 }

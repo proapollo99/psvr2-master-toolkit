@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -15,7 +14,6 @@ public sealed class FieldOverlay : IDisposable
     const int Px = 512;
     ulong _handle; bool _held, _shown;
     string _lastSig;
-    public string LastError { get; private set; }
 
     /// <summary>Waagrechter/senkrechter Winkel -> Position auf der Flaeche (0..1).</summary>
     public static Point AngleToUv(double azDeg, double elDeg) =>
@@ -84,26 +82,20 @@ public sealed class FieldOverlay : IDisposable
             var px = new byte[Px * Px * 4];
             bmp.CopyPixels(px, Px * 4, 0);
             for (int i = 0; i < px.Length; i += 4) { (px[i], px[i + 2]) = (px[i + 2], px[i]); }   // BGRA -> RGBA (Flaeche ist deckend)
-            var h = GCHandle.Alloc(px, GCHandleType.Pinned);
-            try { int e = FramePacer.OpenVR.OverlayRaw(_handle, h.AddrOfPinnedObject(), Px, Px); if (e != 0) LastError = "Bild nicht übernommen (Fehler " + e + ")"; }
-            finally { h.Free(); }
+            FramePacer.OpenVR.OverlayRaw(_handle, px, Px, Px);
             if (!_shown) { FramePacer.OpenVR.OverlayShow(_handle); _shown = true; }
         }
-        catch (Exception ex) { LastError = ex.Message; }
+        catch { }
     }
 
     bool Ensure()
     {
         if (_handle != 0 && FramePacer.OpenVR.OverlayAvailable) return true;
-        if (!SteamVr.Running) { LastError = "SteamVR läuft nicht"; return false; }
-        if (!_held) { if (!VrLink.Acquire(out var err)) { LastError = err; return false; } _held = true; }
-        if (!FramePacer.OpenVR.OverlayAvailable) { LastError = "SteamVR bietet keine Einblendungen"; return false; }
-        int e = FramePacer.OpenVR.OverlayCreate("psvr2tools.feld", "PSVR2 Master Toolkit Testbild", out _handle);
-        if (e != 0 || _handle == 0) { LastError = "Einblendung abgelehnt (Fehler " + e + ")"; _handle = 0; return false; }
-        FramePacer.OpenVR.OverlayWidth(_handle, (float)Width);
-        FramePacer.OpenVR.OverlayFlag(_handle, FramePacer.OpenVR.OverlayFlagSortWithNonSceneOverlays, true);
-        FramePacer.OpenVR.OverlayFlag(_handle, FramePacer.OpenVR.OverlayFlagVisibleInDashboard, true);
-        FramePacer.OpenVR.OverlaySortOrder(_handle, 150);
+        if (!SteamVr.Running) return false;
+        if (!_held) { if (!VrLink.Acquire(out _)) return false; _held = true; }
+        if (!FramePacer.OpenVR.OverlayAvailable) return false;
+        FramePacer.OpenVR.OverlaySetup("psvr2tools.feld", "PSVR2 Master Toolkit Testbild", (float)Width, 150, out _handle);
+        if (_handle == 0) return false;
         FramePacer.OpenVR.OverlayRelativeTo(_handle, 0, new float[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -(float)Distance });
         return true;
     }

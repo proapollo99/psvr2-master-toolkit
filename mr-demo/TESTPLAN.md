@@ -3,7 +3,7 @@
 Start (SteamVR läuft):
 
 ```powershell
-Set-Location "D:\root\+\PSVR2-FramePacer"
+# im Projektordner:
 .\mr-demo\build\Release\mr_demo.exe
 ```
 

@@ -43,8 +43,7 @@ public sealed class MeasurePage : PageBase
                 Ui.Btn("Nur messen", async (_, _) => await Start(false), false, "Misst und zeigt einen Vorschlag – ändert nichts")));
         ctl.Children.Add(new Border { Height = 10 });
         // Status und Diagramm bleiben ueber Neuaufbauten erhalten – vorher vom alten Panel loesen
-        foreach (var keep in new FrameworkElement[] { _status, _chart })
-            if (keep.Parent is Panel old) old.Children.Remove(keep);
+        Ui.Detach(_status, _chart);
         ctl.Children.Add(_status);
         ctl.Children.Add(_chart);
         ctl.Children.Add(new TextBlock { Text = "Linie: GPU-Zeit des Spiels je Frame · gestrichelt: Frame-Budget · rote Punkte: über Budget", Style = Ui.S("MutedText"), Margin = new Thickness(0, 4, 0, 0) });
@@ -53,6 +52,8 @@ public sealed class MeasurePage : PageBase
         if (_last != null) Add(ResultCard());
         Add(HistoryCard());
     }
+
+    public override void OnSteamVrQuit() => _cts?.Cancel();
 
     /// <summary>Messung von außen starten (z. B. Seite „Spiele“).</summary>
     public Task StartNow(bool optimal) => _cts == null ? Start(optimal) : Task.CompletedTask;

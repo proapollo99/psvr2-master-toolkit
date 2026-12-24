@@ -8,6 +8,7 @@
 
 #include <openvr_driver.h>
 #include <cmath>
+#include <memory>
 #include <utility>
 #include <string>
 
@@ -72,10 +73,17 @@ bool HmdDeviceCamera::LoadCalibrationFromShareManager() {
   uint8_t calibBuffer[0x800] = {0};
   uint32_t counter = 0;
 
-  // Wait until we have calibration data
+  // Wait until we have calibration data, but never block vrserver forever
+  const uint64_t start = GetTickCount64();
   while (counter == 0) {
     pShareManager->ReadCalib_0x50c(calibBuffer, &counter);
-    _mm_pause();
+    if (counter == 0) {
+      if (GetTickCount64() - start > 5000) {
+        Util::DriverLog("Keine Kamera-Kalibrierung nach 5 s, Kamera bleibt aus.");
+        return false;
+      }
+      Sleep(1);
+    }
   }
 
   const CameraConfigData *configs = reinterpret_cast<const CameraConfigData *>(calibBuffer + 0x18);
@@ -89,7 +97,6 @@ bool HmdDeviceCamera::LoadCalibrationFromShareManager() {
       m_calibration[camId].cx = configs[i].pxMat[2];
       m_calibration[camId].cy = configs[i].pxMat[5];
       std::memcpy(m_calibration[camId].params.params, configs[i].coff, sizeof(double) * 20);
-      m_calibration[camId].loaded = true;
       anyLoaded = true;
 
       Util::DriverLog("Loaded calibration for camera {} from ShareManager: fx={}, fy={}, cx={}, cy={}", camId, m_calibration[camId].fx, m_calibration[camId].fy,
@@ -196,9 +203,12 @@ HmdDeviceCamera *HmdDeviceCamera::Instance() {
   return g_pHmdDeviceCamera;
 }
 
-void HmdDeviceCamera::LoadCalibration() {
-  g_pHmdDeviceCamera->LoadCalibrationFromShareManager();
-  g_pHmdDeviceCamera->FitDistortionCoefficients();
+bool HmdDeviceCamera::LoadCalibration() {
+  if (!LoadCalibrationFromShareManager()) {
+    return false;
+  }
+  FitDistortionCoefficients();
+  return true;
 }
 
 void HmdDeviceCamera::UploadBC4(uint64_t tickTime, uint8_t *data) {
@@ -222,11 +232,20 @@ void HmdDeviceCamera::UploadBC4(uint64_t tickTime, uint8_t *data) {
       WritePathProperty(pVRPaths, handle, "/elapsed_time", 1.0 / 59.94);
 
       // Convert and Release
-      if (!Util::IsRunningOnWine()) {
-        static BC4_to_NV12_Converter conv(TEXTURE_WIDTH, IMAGE_WIDTH, IMAGE_HEIGHT);
-        conv.convert(data, data + BC4_DATA_SIZE, reinterpret_cast<uint8_t *>(blockImageBuffer));
+      // GPU-based decoding isn't supported under Wine/Proton. A D3D11 error must not escape this thread.
+      static const std::unique_ptr<BC4_to_NV12_Converter> gpu = []() -> std::unique_ptr<BC4_to_NV12_Converter> {
+        if (!Util::IsRunningOnWine()) {
+          try {
+            return std::make_unique<BC4_to_NV12_Converter>(TEXTURE_WIDTH, IMAGE_WIDTH, IMAGE_HEIGHT);
+          } catch (const std::exception &e) {
+            Util::DriverLog("Kamera: GPU-Konverter nicht verfuegbar, nehme die CPU ({})", e.what());
+          }
+        }
+        return nullptr;
+      }();
+      if (gpu) {
+        gpu->convert(data, data + BC4_DATA_SIZE, reinterpret_cast<uint8_t *>(blockImageBuffer));
       } else {
-        // GPU-based decoding isn't supported under Wine/Proton.
         static BC4_to_NV12_Converter_CPU conv(TEXTURE_WIDTH, IMAGE_WIDTH, IMAGE_HEIGHT);
         conv.convert(data, data + BC4_DATA_SIZE, reinterpret_cast<uint8_t *>(blockImageBuffer));
       }

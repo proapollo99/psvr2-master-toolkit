@@ -21,7 +21,6 @@
 
 using namespace fov;
 
-static const char* kLayerName = "XR_APILAYER_PSVR2_foveated";
 static bool g_active = false;          // Whitelist + kein Anti-Cheat
 static int  g_api = 0;                 // 11 / 12 laut Session
 
@@ -42,9 +41,16 @@ static bool CheckWhitelist() {
     wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
     std::wstring path = exe, name = Lower(path.substr(path.find_last_of(L"\\/") + 1));
     std::wstring dir = path.substr(0, path.find_last_of(L"\\/") + 1);
-    // Anti-Cheat im Spielordner -> niemals aktiv werden
-    for (const wchar_t* ac : {L"EasyAntiCheat", L"BattlEye", L"EAAntiCheat.GameServiceLauncher.exe", L"BEService.exe"}) {
-        if (GetFileAttributesW((dir + ac).c_str()) != INVALID_FILE_ATTRIBUTES) { Log("%ls: Anti-Cheat gefunden - Layer bleibt inaktiv.", name.c_str()); return false; }
+    // Anti-Cheat im Spielordner oder bis zu drei Ordner darueber -> niemals aktiv werden (Liste wie in der App)
+    std::wstring d = dir;
+    for (int up = 0; up < 4 && d.size() > 3; up++) {
+        for (const wchar_t* ac : {L"EasyAntiCheat", L"BattlEye", L"BEService", L"EAAntiCheat", L"vgc", L"xigncode", L"nProtect", L"GameGuard"}) {
+            WIN32_FIND_DATAW fd;
+            HANDLE h = FindFirstFileW((d + ac + L"*").c_str(), &fd);
+            if (h != INVALID_HANDLE_VALUE) { FindClose(h); Log("%ls: Anti-Cheat gefunden - Layer bleibt inaktiv.", name.c_str()); return false; }
+        }
+        d.pop_back();
+        d.erase(d.find_last_of(L"\\/") + 1);
     }
     std::wifstream f(g_dir + L"psvr2_foveated_xr_apps.txt");
     std::wstring line;
@@ -84,7 +90,11 @@ static XrResult XRAPI_CALL Layer_CreateSwapchain(XrSession s, const XrSwapchainC
 }
 
 static XrResult XRAPI_CALL Layer_DestroySwapchain(XrSwapchain sc) {
-    { std::lock_guard<std::mutex> lk(g_mx); g_swaps.erase(sc); }
+    {
+        std::lock_guard<std::mutex> lk(g_mx);
+        auto it = g_swaps.find(sc);
+        if (it != g_swaps.end()) { for (void* img : it->second.images) ForgetEyeResource(img); g_swaps.erase(it); }
+    }
     return next_DestroySwapchain(sc);
 }
 

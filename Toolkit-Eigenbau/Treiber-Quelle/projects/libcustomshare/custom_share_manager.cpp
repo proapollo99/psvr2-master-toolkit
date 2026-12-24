@@ -154,11 +154,7 @@ bool CustomShareManager::getDriverActive() {
 void CustomShareManager::claimDriverMutex() {
   IpcMutex_Lock(m_driverActiveGuardMutex);
 
-  bool held = false;
-  while (!held) {
-    // Spin until we hold it
-    held = IpcMutex_TryLock(m_driverActiveMutex);
-  }
+  IpcMutex_Lock(m_driverActiveMutex);
 
   IpcMutex_Unlock(m_driverActiveGuardMutex);
 }
