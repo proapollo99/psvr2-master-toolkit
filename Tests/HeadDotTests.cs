@@ -20,14 +20,6 @@ public class HeadDotTests
     }
 
     [Fact]
-    public void Im_SteamVR_Menue_bleibt_nur_der_Punkt_von_SteamVR()
-    {
-        Assert.True(HeadDot.Visible(true, false));
-        Assert.False(HeadDot.Visible(true, true));
-        Assert.False(HeadDot.Visible(false, false));
-    }
-
-    [Fact]
     public void Ladekreis_fuellt_sich_ab_oben_und_veraltet()
     {
         Assert.Equal(0, HeadDot.Steps(10_000L * 1024 + 500, 11_000));

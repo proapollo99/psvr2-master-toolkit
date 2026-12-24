@@ -25,7 +25,7 @@ std::atomic<bool> g_clickRequest{false}, g_menuRequest{false}, g_contextRequest{
 
 std::atomic<bool> g_realControllers{true};
 
-// Gemeinsamer Speicher mit der Master-Tools-App: [0] App -> Treiber: GetTickCount64()*4 + Menue offen*2 (hier ungenutzt) + Freigabe (kein Spiel aktiv,
+// Gemeinsamer Speicher mit der Master-Tools-App: [0] App -> Treiber: GetTickCount64()*4 + Menue offen*2 + Freigabe (kein Spiel aktiv,
 // SteamVR-Menue offen oder Spiel freigegeben), [1] Treiber -> App: GetTickCount64()*1024 + Ladekreis in Promille.
 volatile long long *Shared() {
   static volatile long long *view = [] {
@@ -41,6 +41,12 @@ bool Released() {
   if (!view) return false;
   const long long v = view[0];
   return (v & 1) != 0 && static_cast<long long>(GetTickCount64()) - (v >> 2) < 1000;
+}
+
+// Im Menue zeigt die App ihren eigenen Punkt; der Blick-Controller (mit Laserstrahl) meldet sich nur zum Klicken an
+bool DashboardOpen() {
+  const volatile long long *view = Shared();
+  return view && (view[0] & 2) != 0;
 }
 
 // „Blinzeln einmessen“ in der App: solange ihr Ereignis existiert, nichts ausloesen (mit dem Ende der App verschwindet es)
@@ -189,8 +195,16 @@ void HeadClick::OnHmdPose(const vr::DriverPose_t &pose) {
   g_realControllers = others.real;
   const bool released = Released();
   const bool tracking = pose.poseIsValid && pose.result == vr::TrackingResult_Running_OK;
-  // Auch im SteamVR-Menue: nach dem Abmelden zeigt SteamVR keinen Kopf-Punkt mehr, dann ist nichts auswaehlbar
-  virt->Update((s.dwellClick || s.blinkOn) && released && !others.any, pose, now); // kurze Ortungsluecken schalten ihn nicht ab
+  // Der Blick-Controller ist zustaendig, im Menue aber nur fuer die Dauer eines Klicks angemeldet:
+  // anmelden, 300 ms bis SteamVR den Zeiger gesetzt hat, druecken, nach 700 ms wieder abmelden
+  const bool gaze = (s.dwellClick || s.blinkOn) && released && !others.any;
+  const bool dashboard = DashboardOpen();
+  static long long pressAt = 0, offAt = 0;
+  if (gaze && dashboard && now >= offAt && (g_clickRequest || g_contextRequest)) {
+    pressAt = now + 300;
+    offAt = now + 700;
+  }
+  virt->Update(gaze && (!dashboard || now < offAt), pose, now); // kurze Ortungsluecken schalten ihn nicht ab
 
   if (s.dwellClick && released && !others.real && tracking && !Measuring()) {
     const vr::HmdQuaternion_t &q = pose.qRotation;
@@ -207,13 +221,14 @@ void HeadClick::OnHmdPose(const vr::DriverPose_t &pose) {
   }
 
   // Ohne andere Controller gehen die Tasten an den Blick-Controller, sonst bleibt der Klick am Kopf-Zeiger (nur SteamVR-Menue)
-  if (virt->Active()) {
+  if (virt->Active() && (!dashboard || now >= pressAt)) {
     if (g_clickRequest.exchange(false)) virt->Confirm();
     if (g_contextRequest.exchange(false)) virt->Context();
   }
   static long long contextUntil = 0;
-  Pulse(g_context, g_contextRequest, contextUntil, now);
-  Pulse(g_click, g_clickRequest, clickUntil, now);
+  static std::atomic<bool> none{false}; // ist der Blick-Controller zustaendig, bleibt der Wunsch fuer ihn liegen
+  Pulse(g_context, gaze ? none : g_contextRequest, contextUntil, now);
+  Pulse(g_click, gaze ? none : g_clickRequest, clickUntil, now);
   Pulse(g_menu, g_menuRequest, menuUntil, now);
 }
 

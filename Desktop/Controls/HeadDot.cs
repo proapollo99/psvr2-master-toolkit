@@ -5,20 +5,19 @@ using FramePacer.Core;
 
 namespace FramePacer.App.Controls;
 
-/// <summary>Punkt in der Blickmitte für Spiele und Apps. Im SteamVR-Menü zeigt SteamVR den Punkt des Blick-Controllers (immer vorn),
+/// <summary>Punkt in der Blickmitte für Spiele, Apps und das SteamVR-Menü (dort näher, sonst liegt er hinter dem Menü).
+/// Auch im nicht freigegebenen Spiel sichtbar; die Freigabe sperrt nur das Auslösen (Treiber).
 /// dort bleibt unserer aus – nie zwei Punkte. Nur wenn beide Controller aus sind und Verweil-Klick oder Lidschlag-Befehle an sind.</summary>
 public static class HeadDot
 {
     const int Px = 64;
     static ulong _handle;
-    static bool _failed, _shown, _want, _on;
+    static bool _failed, _shown, _want, _on, _near;
+    const float DotM = 0.014f, RingM = 0.06f, FarM = 1.3f, NearM = 0.5f;   // Breite bei FarM; im Menü auf NearM verkleinert
     static JsonObject _cfg;
     static MemoryMappedFile _map;
     static MemoryMappedViewAccessor _view;
     static System.Windows.Threading.DispatcherTimer _timer;   // schnell, damit beim Öffnen des Menüs nicht zwei Punkte stehen
-
-    // auch im nicht freigegebenen Spiel sichtbar; die Freigabe sperrt nur das Auslösen (Treiber)
-    public static bool Visible(bool wanted, bool dashboardOpen) => wanted && !dashboardOpen;
 
     /// <summary>Schlüssel im App-Abschnitt der steamvr.vrsettings: Blinzeln und Verweil-Klick in diesem Spiel erlaubt.</summary>
     public const string GameKey = "psvr2toolsBlick";
@@ -106,7 +105,7 @@ public static class HeadDot
     {
         if (step == _ringStep) return;
         if (step == 0) { OpenVR.OverlayHide(_ring); _ringStep = 0; return; }
-        if (_ring == 0) Create("psvr2tools.kopfring", "PSVR2 Master Toolkit Ladekreis", 0.06f, 1001, out _ring);
+        if (_ring == 0) { Create("psvr2tools.kopfring", "PSVR2 Master Toolkit Ladekreis", RingM, 1001, out _ring); Place(_ring, RingM); }
         Upload(_ring, RingImage(step / (double)RingSteps));
         if (_ringStep == 0) OpenVR.OverlayShow(_ring);
         _ringStep = step;
@@ -120,7 +119,14 @@ public static class HeadDot
         OpenVR.OverlayFlag(handle, OpenVR.OverlayFlagSortWithNonSceneOverlays, true);
         OpenVR.OverlayFlag(handle, OpenVR.OverlayFlagVisibleInDashboard, true);
         OpenVR.OverlaySortOrder(handle, order);   // über der Anleitungstafel
-        OpenVR.OverlayRelativeTo(handle, 0, new float[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1.3f });
+    }
+
+    /// <summary>Gleich groß im Blick, im Menü näher an der Brille.</summary>
+    static void Place(ulong handle, float width)
+    {
+        float m = _near ? NearM : FarM;
+        OpenVR.OverlayWidth(handle, width * m / FarM);
+        OpenVR.OverlayRelativeTo(handle, 0, new float[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -m });
     }
 
     static void Upload(ulong handle, byte[] img)
@@ -149,15 +155,22 @@ public static class HeadDot
                 released = Released(pid, dashboard, pid == 0 || dashboard ? null : OpenVR.AppKeyByPid(pid), _cfg);
                 Publish(released, dashboard);
             }
+            if (dashboard != _near)
+            {
+                _near = dashboard;
+                if (_handle != 0) Place(_handle, DotM);
+                if (_ring != 0) Place(_ring, RingM);
+            }
             ShowRing(_on ? Steps(_view.ReadInt64(sizeof(long)), Environment.TickCount64) : 0);
-            if (!Visible(_want, dashboard))
+            if (!_want)
             {
                 if (_shown) OpenVR.OverlayHide(_handle);
                 _shown = false;
                 return;
             }
             if (_shown) return;
-            Create("psvr2tools.kopfpunkt", "PSVR2 Master Toolkit Punkt", 0.014f, 1000, out _handle);
+            Create("psvr2tools.kopfpunkt", "PSVR2 Master Toolkit Punkt", DotM, 1000, out _handle);
+            Place(_handle, DotM);
             Upload(_handle, Image());
             OpenVR.OverlayShow(_handle);
             _shown = true;
