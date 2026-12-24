@@ -1,7 +1,7 @@
 # PSVR2 Master Toolkit
 
 Windows-App zum **Einstellen, Prüfen und Messen der PlayStation VR2 am PC** (SteamVR + PS VR2 PC-Adapter).
-Version **2.12.0** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePacer*
+Version **2.12.2** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePacer*
 
 > Freie Software unter der MIT-Lizenz (siehe [Lizenz](#lizenz)).
 
@@ -17,7 +17,7 @@ Version **2.12.0** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePace
 - **App:** Umschalter „Standard / Erweitert“, neu gegliedertes Menü.
 - **Mixed Reality** (experimentell): schärferes Kamerabild.
 
-**Teststand:** Mit der Brille geprüft sind Verweil-Klick mit Ladekreis, Lidschlag-Befehle (2×, 3×, 4×, Stand 2.11.0), der Sprungwächter im Controller-Test, das Höchsttempo der Sticks und Mixed Reality in einem OpenXR-Spiel. Nicht mit der Brille geprüft sind der virtuelle Controller in VR-Apps und „Blinzeln einmessen“ (2.12.0). Mixed Reality bleibt experimentell.
+**Teststand:** Mit der Brille geprüft sind Verweil-Klick mit Ladekreis, Lidschlag-Befehle (2×, 3×, 4×, Stand 2.11.0), der Sprungwächter im Controller-Test, das Höchsttempo der Sticks Mixed Reality in einem OpenXR-Spiel und der Zeiger des virtuellen Controllers im SteamVR-Menü (2.12.1). Nicht mit der Brille geprüft sind der virtuelle Controller in VR-Apps, der verlegte Laserstrahl (2.12.2) und „Blinzeln einmessen“ (2.12.0). Mixed Reality bleibt experimentell.
 
 ## Inhalt
 
