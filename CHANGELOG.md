@@ -2,6 +2,10 @@
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
 
+## [2.12.3] – 2026-12-24
+### Behoben
+- Mit Blick-Funktionen an stand ein weißer Controller im Sichtfeld: Der virtuelle Controller hat jetzt ein unsichtbares Modell (noch nicht mit Brille getestet).
+
 ## [2.12.2] – 2026-12-24
 ### Geändert
 - Virtueller Controller: Der Laserstrahl beginnt jetzt 0,5 m vor dem Gesicht und ist dadurch kaum noch zu sehen (noch nicht mit Brille getestet).

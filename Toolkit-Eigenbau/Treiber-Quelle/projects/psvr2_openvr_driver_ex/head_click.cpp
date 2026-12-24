@@ -99,6 +99,19 @@ bool WriteIfChanged(const std::filesystem::path &file, const std::string &text) 
   return !out.fail();
 }
 
+// Leeres Modell fuer den Blick-Controller: ohne eigenes zeichnet SteamVR einen weissen Controller vors Gesicht
+void WriteEmptyModel(const std::filesystem::path &resources) {
+  static const unsigned char png[] = {137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137,0,0,0,11,73,68,65,84,120,156,99,96,0,2,0,0,5,0,1,122,94,171,63,0,0,0,0,73,69,78,68,174,66,96,130}; // 1x1, durchsichtig
+  const auto dir = resources / "rendermodels" / "psvr2_toolkit_leer";
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  if (!WriteIfChanged(dir / "psvr2_toolkit_leer.obj", "mtllib psvr2_toolkit_leer.mtl\nv 0 0 0\nv 0 0 0\nv 0 0 0\nvt 0 0\nvn 0 0 1\nf 1/1/1 2/1/1 3/1/1\n") ||
+      !WriteIfChanged(dir / "psvr2_toolkit_leer.mtl", "newmtl leer\nd 0\nmap_Kd psvr2_toolkit_leer.png\n") ||
+      !WriteIfChanged(dir / "psvr2_toolkit_leer.png", std::string(reinterpret_cast<const char *>(png), sizeof(png)))) {
+    Util::DriverLog("Blick-Controller: leeres Modell nicht schreibbar.");
+  }
+}
+
 bool WriteProfile() {
   HMODULE module = nullptr;
   wchar_t dll[MAX_PATH];
@@ -106,7 +119,9 @@ bool WriteProfile() {
   const DWORD n = GetModuleFileNameW(module, dll, MAX_PATH);
   if (n == 0 || n >= MAX_PATH) return false;
   // <Plug-In>\bin\win64\driver_playstation_vr2.dll -> <Plug-In>\resources\input
-  const auto dir = std::filesystem::path(dll).parent_path().parent_path().parent_path() / "resources" / "input";
+  const auto resources = std::filesystem::path(dll).parent_path().parent_path().parent_path() / "resources";
+  WriteEmptyModel(resources);
+  const auto dir = resources / "input";
   std::error_code ec;
   return std::filesystem::is_directory(dir, ec) && WriteIfChanged(dir / "psvr2_toolkit_hmd_profile.json", kProfile) &&
          WriteIfChanged(dir / "psvr2_toolkit_hmd_vrcompositor.json", kBinding);
