@@ -20,6 +20,16 @@ public class HeadDotTests
     }
 
     [Fact]
+    public void Punkt_folgt_der_Menueflaeche()
+    {
+        Assert.Equal(0.95f, HeadDot.Depth(1.3f, 0), 3);        // Menü offen, keine Fläche gemessen
+        Assert.Equal(0.95f, HeadDot.Depth(1.3f, 0.98f), 3);    // näher: sofort
+        Assert.Equal(0.99f, HeadDot.Depth(0.95f, 1.18f), 3);   // weiter weg: gleitend
+        Assert.Equal(1.10f, HeadDot.Depth(1.10f, 0), 3);       // Blick neben die Fläche: bleibt
+        Assert.Equal(0.60f, HeadDot.Depth(1.10f, 0.2f), 3);    // nie direkt vor den Augen
+    }
+
+    [Fact]
     public void Ladekreis_fuellt_sich_ab_oben_und_veraltet()
     {
         Assert.Equal(0, HeadDot.Steps(10_000L * 1024 + 500, 11_000));

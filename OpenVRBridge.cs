@@ -128,6 +128,11 @@ namespace FramePacer
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int D_OvTransform(ulong handle, uint device, float[] matrix34);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int D_OvRaw(ulong handle, IntPtr buffer, uint w, uint h, uint bpp);
 
+        [StructLayout(LayoutKind.Sequential)] struct RayParams { public float Sx, Sy, Sz, Dx, Dy, Dz; public int Origin; }
+        [StructLayout(LayoutKind.Sequential)] struct RayHit { public float Px, Py, Pz, Nx, Ny, Nz, U, V, Distance; }
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] [return: MarshalAs(UnmanagedType.I1)] delegate bool D_OvVisible(ulong handle);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] [return: MarshalAs(UnmanagedType.I1)] delegate bool D_OvRay(ulong handle, ref RayParams p, ref RayHit hit);
+
         // IVRChaperoneSetup_006 (optional - Zentrieren / Raumausrichtung)
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] [return: MarshalAs(UnmanagedType.I1)] delegate bool D_ChsCommit(int configFile);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void D_ChsVoid();
@@ -135,7 +140,7 @@ namespace FramePacer
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] [return: MarshalAs(UnmanagedType.I1)] delegate bool D_ChsGetMat([Out] float[] m34);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void D_ChsSetMat([In] float[] m34);
 
-        static IntPtr _lib, _comp, _apps, _set, _sys, _ov, _chs;
+        static IntPtr _lib, _comp, _apps, _set, _sys, _ov, _ov29, _chs;
         static D_Void _shutdown;
         public static bool Connected { get { return _comp != IntPtr.Zero; } }
         public static string LastError = "";
@@ -180,6 +185,8 @@ namespace FramePacer
                 if (isValid("IVRSystem_026")) { int e4 = 0; IntPtr y = get("FnTable:IVRSystem_026", ref e4); if (e4 == 0) _sys = y; }
                 _ov = IntPtr.Zero;
                 if (isValid("IVROverlay_028")) { int e5 = 0; IntPtr o = get("FnTable:IVROverlay_028", ref e5); if (e5 == 0) _ov = o; }
+                _ov29 = IntPtr.Zero;   // nur fuer den Abstand zur Menueflaeche, Indizes mit 029 am laufenden SteamVR geprueft
+                if (isValid("IVROverlay_029")) { int e7 = 0; IntPtr o9 = get("FnTable:IVROverlay_029", ref e7); if (e7 == 0) _ov29 = o9; }
                 _chs = IntPtr.Zero;
                 if (isValid("IVRChaperoneSetup_006")) { int e6 = 0; IntPtr h = get("FnTable:IVRChaperoneSetup_006", ref e6); if (e6 == 0) _chs = h; }
                 return true;
@@ -190,7 +197,7 @@ namespace FramePacer
         public static void Disconnect()
         {
             if (!Connected) return;
-            _comp = _apps = _set = _sys = _ov = _chs = IntPtr.Zero;
+            _comp = _apps = _set = _sys = _ov = _ov29 = _chs = IntPtr.Zero;
             try { _shutdown(); } catch { }
         }
 
@@ -290,6 +297,25 @@ namespace FramePacer
         public static int OverlayShow(ulong h) { return Fn<D_OvHandle>(_ov, 43)(h); }
         public static int OverlayHide(ulong h) { return Fn<D_OvHandle>(_ov, 44)(h); }
         public static int OverlayRaw(ulong h, IntPtr rgba, uint w, uint hgt) { return Fn<D_OvRaw>(_ov, 62)(h, rgba, w, hgt, 4); }
+
+        static readonly string[] MenuPanels = { "valve.steam.gamepadui.main", "valve.steam.gamepadui.bar", "system.systemui", "system.desktop.1", "system.desktop.2", "system.desktop.3", "system.desktop.4" };
+
+        /// <summary>Meter von der Brille geradeaus bis zur naechsten sichtbaren Menueflaeche; 0 = keine getroffen oder unbekannt.</summary>
+        public static float MenuDistance()
+        {
+            if (_ov29 == IntPtr.Zero || _sys == IntPtr.Zero) return 0;
+            var h = GetPoses(1)[0];
+            if (h.PoseIsValid == 0) return 0;
+            var ray = new RayParams { Sx = h.X, Sy = h.Y, Sz = h.Z, Dx = -h.M02, Dy = -h.M12, Dz = -h.M22, Origin = 1 };
+            float best = 0;
+            foreach (var key in MenuPanels)
+            {
+                ulong panel = 0; var hit = new RayHit();
+                if (Fn<D_FindOverlay>(_ov29, 0)(key, ref panel) != 0 || !Fn<D_OvVisible>(_ov29, 45)(panel)) continue;
+                if (Fn<D_OvRay>(_ov29, 54)(panel, ref ray, ref hit) && hit.Distance > 0 && (best == 0 || hit.Distance < best)) best = hit.Distance;
+            }
+            return best;
+        }
 
         // ---------- Raumausrichtung (Indizes aus VR_IVRChaperoneSetup_FnTable, IVRChaperoneSetup_006) ----------
         public static bool ChaperoneSetupAvailable { get { return _chs != IntPtr.Zero; } }

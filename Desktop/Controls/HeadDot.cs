@@ -12,8 +12,10 @@ public static class HeadDot
 {
     const int Px = 64;
     static ulong _handle;
-    static bool _failed, _shown, _want, _on, _near;
-    const float DotM = 0.014f, RingM = 0.06f, FarM = 1.3f, NearM = 0.95f;  // Breite bei FarM. NearM knapp vor der Menüfläche (gemessen ab 1,0 m): näher schielt man, dahinter verdeckt das Menü
+    static bool _failed, _shown, _want, _on;
+    const float DotM = 0.014f, RingM = 0.06f, FarM = 1.3f;   // Breite bei FarM
+    const float MenuM = 0.95f, GapM = 0.03f;                // Menü ohne gemessene Fläche; Abstand davor
+    static float _m = FarM;
     static JsonObject _cfg;
     static MemoryMappedFile _map;
     static MemoryMappedViewAccessor _view;
@@ -121,10 +123,20 @@ public static class HeadDot
         OpenVR.OverlaySortOrder(handle, order);   // über der Anleitungstafel
     }
 
-    /// <summary>Gleich groß im Blick, im Menü näher an der Brille.</summary>
+    /// <summary>Abstand des Punkts im Menü: knapp vor der angeschauten Fläche (dahinter verdeckt sie ihn, viel davor schielt man).
+    /// Näher sofort, weiter weg gleitend. Ohne Treffer bleibt der letzte Abstand.</summary>
+    public static float Depth(float current, float panel)
+    {
+        if (current >= FarM) current = MenuM;   // eben erst ins Menü gewechselt
+        if (panel <= 0) return current;
+        float target = Math.Clamp(panel - GapM, 0.6f, 1.6f);
+        return target < current ? target : current + (target - current) * 0.2f;
+    }
+
+    /// <summary>Gleich groß im Blick, egal in welchem Abstand.</summary>
     static void Place(ulong handle, float width)
     {
-        float m = _near ? NearM : FarM;
+        float m = _m;
         OpenVR.OverlayWidth(handle, width * m / FarM);
         OpenVR.OverlayRelativeTo(handle, 0, new float[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -m });
     }
@@ -155,9 +167,10 @@ public static class HeadDot
                 released = Released(pid, dashboard, pid == 0 || dashboard ? null : OpenVR.AppKeyByPid(pid), _cfg);
                 Publish(released, dashboard);
             }
-            if (dashboard != _near)
+            float m = dashboard ? Depth(_m, OpenVR.MenuDistance()) : FarM;
+            if (Math.Abs(m - _m) > 0.004f)
             {
-                _near = dashboard;
+                _m = m;
                 if (_handle != 0) Place(_handle, DotM);
                 if (_ring != 0) Place(_ring, RingM);
             }
