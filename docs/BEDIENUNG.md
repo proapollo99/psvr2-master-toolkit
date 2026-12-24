@@ -49,6 +49,7 @@ Unten im Menü schaltet **Standard / Erweitert** zwischen der kurzen und der vol
   - **Lidschlag-Befehle:** 2× Bestätigen, 3× Kontextmenü, 4× SteamVR-Menü (änderbar). Geschlossene Augen zählen als ein Lidschlag.
   - **In Spielen** pausiert, bis das Spiel im Reiter „Spiele“ freigegeben ist; nur 4× bleibt. Mit eingeschalteten Controllern ruht alles.
   - **Virtueller Controller** am Kopf: Zeiger im SteamVR-Menü (mit Brille geprüft), Bestätigen und Kontextmenü auch in Apps (dort noch nicht mit Brille getestet).
+  - **Laserstrahl ausblenden** (ab 2.12.4, anfangs aus): entfernt die zwei kleinen Striche neben dem Punkt. Gilt auch für echte Controller und wirkt nach einem SteamVR-Neustart.
   - **Blinzeln einmessen** (ab 2.12.0, noch nicht mit Brille getestet): geführte Messung mit Ansagen, etwa zweieinhalb Minuten. Der vorgeschlagene Wert gilt erst nach **übernehmen**; lässt sich absichtliches nicht sicher von normalem Blinzeln trennen, wird nichts geändert. Messwerte werden nicht gespeichert.
 
   ![Blick & Lidschlag](screenshots/15-blick-lidschlag.png)

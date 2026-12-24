@@ -143,6 +143,32 @@ public static class VrConfig
         return Bool(sv, "supersampleManualOverride") == true ? Num(sv, "supersampleScale") ?? 1.0 : null;
     }
 
+    // ------------------------------------------------------------- Laserstrahl
+    static readonly (string Key, string Before)[] Laser = { ("laserLength", "toolsLaserLengthBefore"), ("laserRayWidthScale", "toolsLaserWidthBefore") };
+
+    public static bool LaserHidden(JsonObject cfg) => Laser.All(l => Num(Section(cfg, "dashboard"), l.Key) == 0);
+
+    /// <summary>SteamVRs Laserstrahl (alle Controller) aus- oder wieder einblenden; wirkt erst nach einem SteamVR-Neustart.
+    /// Eigene Werte werden beim Ausblenden gemerkt und beim Einblenden zurueckgeschrieben, sonst gilt wieder der Standard.</summary>
+    public static void HideLaser(JsonObject cfg, bool hide)
+    {
+        var dash = Section(cfg, "dashboard", true);
+        var own = Section(cfg, "playstation_vr2_ex", true);
+        foreach (var (key, before) in Laser)
+        {
+            if (hide)
+            {
+                if (Num(dash, key) is double old && old != 0) own[before] = old;
+                dash[key] = 0.0;
+            }
+            else
+            {
+                if (Num(own, before) is double old) dash[key] = old; else dash.Remove(key);
+                own.Remove(before);
+            }
+        }
+    }
+
     public static bool IsGameKey(string k) => k.StartsWith("steam.app.") || k.StartsWith("system.generated.");
 
     // ------------------------------------------------------------- Aendern
@@ -223,7 +249,8 @@ public static class VrConfig
         return changes.Count;
     }
 
-    static readonly HashSet<string> FloatKeys = new() { "supersampleScale", "worldScale", "analogGain", "turnOffScreensTimeout", "turnOffControllersTimeout" };
+    static readonly HashSet<string> FloatKeys = new() { "supersampleScale", "worldScale", "analogGain", "turnOffScreensTimeout", "turnOffControllersTimeout",
+        "laserLength", "laserRayWidthScale", "toolsLaserLengthBefore", "toolsLaserWidthBefore" };
 
     static void ApplyLive(Change c)
     {

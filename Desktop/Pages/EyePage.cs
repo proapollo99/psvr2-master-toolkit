@@ -42,6 +42,15 @@ public sealed class EyePage : PageBase
         hc.Children.Add(Ui.Row("Pause zwischen Lidschlägen", Ui.Tune(250, 800, I("toolsBlinkGapMs", 300), 50, v => $"{v:F0} ms", v => Set("toolsBlinkGapMs", (int)v, 300, "blinzel-pause"), 300),
             "So weit dürfen zwei Lidschläge einer Folge höchstens auseinander liegen. Größer = leichter, aber mehr Fehlauslösungen."));
         hc.Children.Add(Calibration(I("toolsBlinkGapMs", BlinkCalibration.DefaultGapMs)));
+        bool noBeam = false;
+        try { noBeam = VrConfig.LaserHidden(VrConfig.Read()); } catch { }
+        hc.Children.Add(Ui.Row("Laserstrahl ausblenden", Ui.Switch(noBeam ? "an" : "aus", noBeam, v => _ = Ui.Guard(async () =>
+        {
+            await Task.Run(() => VrConfig.Update($"laserstrahl-{(v ? "aus" : "an")}", c => VrConfig.HideLaser(c, v)));
+            AppLog.Ok($"Laserstrahl {(v ? "ausgeblendet" : "wieder eingeblendet")} – wirkt nach einem SteamVR-Neustart.");
+            Refresh();
+        })),
+            "Gegen die zwei kleinen Striche neben dem Punkt. Gilt für alle Controller, auch für echte. Wirkt erst nach einem SteamVR-Neustart. Standard: aus."));
         Add(Ui.Card("Blick & Lidschlag", hc));
 
         Add(Ui.Buttons(Ui.Btn("Alles auf Standard zurücksetzen", async (b, _) => await Ui.Guard(async () =>
@@ -52,6 +61,7 @@ public sealed class EyePage : PageBase
                 var x = VrConfig.Section(c, Sec, true);
                 foreach (var k in new[] { "toolsDwellClick", "toolsDwellSeconds", "toolsBlinkOn", "toolsBlink2", "toolsBlink3", "toolsBlink4", "toolsBlinkGapMs" })
                     x.Remove(k);
+                if (VrConfig.LaserHidden(c)) VrConfig.HideLaser(c, false);
             }));
             AppLog.Ok("Blick & Lidschlag auf Standard zurückgesetzt.");
             Refresh();

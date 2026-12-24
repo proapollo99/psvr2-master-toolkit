@@ -27,6 +27,23 @@ if ($inst -and (Test-Path (Join-Path $inst.FullName 'installation.json'))) {
         foreach ($f in $m.Vorher) { Copy-Item -LiteralPath (Join-Path $inst.FullName $f) -Destination (Join-Path $m.SteamBin $f) -Force }
         foreach ($f in $m.Neu) { Remove-Item -LiteralPath (Join-Path $m.SteamBin $f) -Force -ErrorAction SilentlyContinue }
         Ok 'Treiberdateien der PlayStation VR2 App wiederhergestellt (Stand vor der Installation).'
+        # Von der App ausgeblendeten Laserstrahl zurueckgeben (SteamVR ist hier aus; sonst ueberschriebe es die Datei)
+        $cfgFile = if ($m.SteamBin -match '^(.*)\\steamapps\\') { Join-Path $Matches[1] 'config\steamvr.vrsettings' }
+        if (-not $NoSteamVRCheck -and $cfgFile -and (Test-Path -LiteralPath $cfgFile)) {
+            try {
+                $c = Get-Content -LiteralPath $cfgFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($c.dashboard.laserLength -eq 0 -and $c.dashboard.laserRayWidthScale -eq 0 -and $null -ne $c.dashboard.laserLength) {
+                    foreach ($k in @(@('laserLength','toolsLaserLengthBefore'), @('laserRayWidthScale','toolsLaserWidthBefore'))) {
+                        $old = $c.playstation_vr2_ex.($k[1])
+                        if ($null -ne $old) { $c.dashboard.($k[0]) = $old; $c.playstation_vr2_ex.PSObject.Properties.Remove($k[1]) }
+                        else { $c.dashboard.PSObject.Properties.Remove($k[0]) }
+                    }
+                    [IO.File]::WriteAllText("$cfgFile.neu", ($c | ConvertTo-Json -Depth 32))
+                    Move-Item -LiteralPath "$cfgFile.neu" -Destination $cfgFile -Force
+                    Ok 'Laserstrahl in SteamVR wieder eingeblendet.'
+                }
+            } catch { Warn "Laserstrahl-Einstellung nicht zurueckgesetzt: $($_.Exception.Message)" }
+        }
     } else { Ok 'Treiber wurde damals nicht verändert – nichts zurueckzusetzen.' }
 } else { Warn 'Keine Installationssicherung gefunden – Treiberdateien bleiben, wie sie sind.' }
 

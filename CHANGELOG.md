@@ -2,6 +2,10 @@
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
 
+## [2.12.4] – 2026-12-24
+### Hinzugefügt
+- Blick & Lidschlag: Schalter „Laserstrahl ausblenden“ gegen die zwei Striche neben dem Punkt. Gilt für alle Controller und wirkt nach einem SteamVR-Neustart; beim Ausschalten und beim Deinstallieren kommen die vorherigen Werte zurück.
+
 ## [2.12.3] – 2026-12-24
 ### Behoben
 - Mit Blick-Funktionen an stand ein weißer Controller im Sichtfeld: Der virtuelle Controller hat jetzt ein unsichtbares Modell (noch nicht mit Brille getestet).
