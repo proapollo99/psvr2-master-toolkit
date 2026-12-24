@@ -13,7 +13,7 @@ Version **2.12.8** · © 2026 U.Meder · früherer Projektname: *PSVR2-FramePace
 
 - **Blick & Lidschlag** (anfangs aus): Verweil-Klick mit Ladekreis, Lidschlag-Befehle (2× Bestätigen, 3× Kontextmenü, 4× SteamVR-Menü), virtueller Controller am Kopf, Freigabe pro Spiel.
 - **Blickpunkt ohne Controller** (2.12.8, anfangs aus): im SteamVR-Menü knapp vor der Menüfläche. Dazu der Schalter „Laserstrahl ausblenden“ (2.12.4).
-- **Blinzeln einmessen** (2.12.0, Vorabversion): misst mit Ansagen dein Blinzeln und schlägt die passende Pause zwischen zwei Lidschlägen vor.
+- **Blinzeln einmessen** (2.12.0, noch nicht mit Brille getestet): misst mit Ansagen dein Blinzeln und schlägt die passende Pause zwischen zwei Lidschlägen vor.
 - **Controller:** Sprungwächter und Höchsttempo für die Sticks.
 - **App:** Umschalter „Standard / Erweitert“, neu gegliedertes Menü.
 - **Mixed Reality** (experimentell): schärferes Kamerabild.
