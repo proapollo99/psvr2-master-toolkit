@@ -2,7 +2,7 @@
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
 
-## [Unveröffentlicht]
+## [2.12.1] – 2026-12-24
 ### Behoben
 - Ohne Controller war im SteamVR-Menü (z. B. nach 4× blinzeln) kein Punkt da und nichts auswählbar: Der virtuelle Controller bleibt jetzt auch im Menü an (noch nicht mit Brille getestet).
 - Der Blickpunkt bleibt auch in nicht freigegebenen Spielen sichtbar; Klicken bleibt dort gesperrt.
