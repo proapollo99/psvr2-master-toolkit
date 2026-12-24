@@ -2,6 +2,10 @@
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
 
+## [2.12.8] – 2026-12-24
+### Neu
+- Schalter „Blickpunkt anzeigen“ auf der Seite „Blick & Lidschlag“ (Standard: an).
+
 ## [2.12.7] – 2026-12-24
 ### Geändert
 - Blickpunkt im SteamVR-Menü folgt der angeschauten Menüfläche und bleibt knapp davor: so weit hinten wie möglich, ohne dahinter zu verschwinden.

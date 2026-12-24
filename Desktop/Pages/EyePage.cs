@@ -28,6 +28,9 @@ public sealed class EyePage : PageBase
         hc.Children.Add(Ui.Row("Verweil-Klick", Ui.Switch(dwOn ? "an" : "aus", dwOn, v => SetBool("toolsDwellClick", v, false, "verweil-klick")),
             "Nur wenn beide Controller aus sind: Den Punkt in der Mitte auf einen Knopf richten und ruhig halten, dann wird bestätigt (in Spielen löst das den Trigger aus). Für den nächsten Klick kurz wegschauen. Standard: aus."));
         hc.Children.Add(Ui.Row("Verweildauer", Ui.Tune(2, 10, I("toolsDwellSeconds", 5), 1, v => $"{v:F0} s", v => Set("toolsDwellSeconds", (int)v, 5, "verweildauer"), 5)));
+        bool dotOn = Bo("toolsDotShow", true);
+        hc.Children.Add(Ui.Row("Blickpunkt anzeigen", Ui.Switch(dotOn ? "an" : "aus", dotOn, v => SetBool("toolsDotShow", v, true, "blickpunkt")),
+            "Der weiße Punkt in der Blickmitte samt Ladekreis, sichtbar ohne Controller. Ausschalten, wenn er stört (Spiele, Handtracking); Verweil-Klick und Lidschlag arbeiten weiter, nur zielst du dann ohne Punkt. Standard: an."));
         bool blOn = Bo("toolsBlinkOn", false);
         hc.Children.Add(Ui.Row("Lidschlag-Befehle", Ui.Switch(blOn ? "an" : "aus", blOn, v => SetBool("toolsBlinkOn", v, false, "lidschlag")),
             "Beide Augen zügig nacheinander schließen, ohne Controller und ohne Hände. Zwinkern mit einem Auge zählt nicht. Die Augen dazwischen ganz öffnen: Geschlossene Augen zählen als ein Lidschlag, egal wie lange. Standard: aus."));
@@ -59,7 +62,7 @@ public sealed class EyePage : PageBase
             await Task.Run(() => VrConfig.Update("blick-lidschlag-standard", c =>
             {
                 var x = VrConfig.Section(c, Sec, true);
-                foreach (var k in new[] { "toolsDwellClick", "toolsDwellSeconds", "toolsBlinkOn", "toolsBlink2", "toolsBlink3", "toolsBlink4", "toolsBlinkGapMs" })
+                foreach (var k in new[] { "toolsDwellClick", "toolsDwellSeconds", "toolsDotShow", "toolsBlinkOn", "toolsBlink2", "toolsBlink3", "toolsBlink4", "toolsBlinkGapMs" })
                     x.Remove(k);
                 if (VrConfig.LaserHidden(c)) VrConfig.HideLaser(c, false);
             }));

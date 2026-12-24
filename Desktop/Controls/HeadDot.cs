@@ -12,7 +12,7 @@ public static class HeadDot
 {
     const int Px = 64;
     static ulong _handle;
-    static bool _failed, _shown, _want, _on;
+    static bool _failed, _shown, _want, _on, _show = true;
     const float DotM = 0.014f, RingM = 0.06f, FarM = 1.3f;   // Breite bei FarM
     const float MenuM = 0.95f, GapM = 0.03f;                // Menü ohne gemessene Fläche; Abstand davor
     static float _m = FarM;
@@ -57,7 +57,8 @@ public static class HeadDot
             var c = VrConfig.Section(_cfg, "playstation_vr2_ex");
             bool dwell = VrConfig.Bool(c, "toolsDwellClick") ?? false, blink = VrConfig.Bool(c, "toolsBlinkOn") ?? false;
             _on = dwell || blink;
-            _want = Wanted(s, dwell, blink);
+            _show = VrConfig.Bool(c, "toolsDotShow") ?? true;       // nur die Anzeige, die Freigabe läuft weiter
+            _want = _show && Wanted(s, dwell, blink);
         }
         catch (Exception ex) { Warn(ex); }
         if (_timer == null)
@@ -174,7 +175,7 @@ public static class HeadDot
                 if (_handle != 0) Place(_handle, DotM);
                 if (_ring != 0) Place(_ring, RingM);
             }
-            ShowRing(_on ? Steps(_view.ReadInt64(sizeof(long)), Environment.TickCount64) : 0);
+            ShowRing(_on && _show ? Steps(_view.ReadInt64(sizeof(long)), Environment.TickCount64) : 0);
             if (!_want)
             {
                 if (_shown) OpenVR.OverlayHide(_handle);
