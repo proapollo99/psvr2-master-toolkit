@@ -48,7 +48,8 @@ function Find-SteamPath {
            (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam' -ErrorAction SilentlyContinue).InstallPath,
            'C:\Program Files (x86)\Steam', 'C:\Program Files\Steam') |
          Where-Object { $_ } | ForEach-Object { ($_ -replace '/', '\').TrimEnd('\') }
-    foreach ($p in $c) { if ((Test-Path (Join-Path $p 'steam.exe')) -or (Test-Path (Join-Path $p 'config'))) { return $p } }
+    # kein Join-Path: wirft bei fehlendem Laufwerk
+    foreach ($p in $c) { if ((Test-Path "$p\steam.exe") -or (Test-Path "$p\config")) { return $p } }
     return $null
 }
 
@@ -57,8 +58,16 @@ Step 1 'Voraussetzungen pruefen' 'Steam, SteamVR und die PlayStation VR2 App mue
 if (-not $SteamBin) {
     $steam = Find-SteamPath
     if (-not $steam) { Fail 'Steam nicht gefunden. Bitte Steam installieren und erneut starten.'; Pause-Key 'Beenden'; exit 2 }
-    $SteamBin = Join-Path $steam 'steamapps\common\PlayStation VR2 App\SteamVR_Plug-In\bin\win64'
-    if (-not (Test-Path (Join-Path $steam 'steamapps\common\SteamVR'))) { Warn 'SteamVR scheint nicht installiert – bitte in Steam „SteamVR“ installieren.' } else { Ok 'SteamVR gefunden.' }
+    # App und SteamVR koennen in einer zweiten Steam-Bibliothek liegen (libraryfolders.vdf)
+    $libs = @($steam)
+    $vdf = Join-Path $steam 'steamapps\libraryfolders.vdf'
+    if (Test-Path -LiteralPath $vdf) { $libs += [regex]::Matches((Get-Content -LiteralPath $vdf -Raw -Encoding UTF8), '"path"\s+"([^"]+)"') | ForEach-Object { $_.Groups[1].Value.Replace('\\', '\') } }
+    # [IO.Path]::Combine: Join-Path bricht bei einem nicht mehr vorhandenen Laufwerk ab
+    function In-Library($rel) { $libs | ForEach-Object { [IO.Path]::Combine($_, "steamapps\common\$rel") } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1 }
+    $app = 'PlayStation VR2 App\SteamVR_Plug-In\bin\win64'
+    $SteamBin = In-Library $app
+    if (-not $SteamBin) { $SteamBin = Join-Path $steam "steamapps\common\$app" }
+    if (-not (In-Library 'SteamVR')) { Warn 'SteamVR scheint nicht installiert – bitte in Steam „SteamVR“ installieren.' } else { Ok 'SteamVR gefunden.' }
 }
 $drv = Join-Path $SteamBin 'driver_playstation_vr2.dll'
 $orig = Join-Path $SteamBin 'driver_playstation_vr2_orig.dll'
@@ -104,7 +113,7 @@ Ok 'Installationsdateien entpackt.'
 $stamp = Get-Date -Format 'yyyy-MM-dd_HH-mm-ss-fff'
 $bk = Join-Path $InstallRoot "Backups\${stamp}_installation"
 New-Item -ItemType Directory -Force $bk | Out-Null
-$manifest = @{ Datum = (Get-Date).ToString('s'); SteamBin = $SteamBin; Vorher = @(); Neu = @() }
+$manifest = @{ Datum = (Get-Date).ToString('s'); SteamBin = $SteamBin; SteamPath = $steam; Vorher = @(); Neu = @() }
 if ($doDriver) {
     foreach ($f in @('driver_playstation_vr2.dll','driver_playstation_vr2_orig.dll') + $ToolkitFiles) {
         $p = Join-Path $SteamBin $f

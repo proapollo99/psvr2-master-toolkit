@@ -75,7 +75,10 @@ if ($all.Count -gt 0) {
     }
     # Von der App ausgeblendeten Laserstrahl zurueckgeben (nur bei beendetem SteamVR, sonst ueberschriebe es die Datei)
     try {
-        $cfgFile = if ($all[-1].M.SteamBin -match '^(.*)\\steamapps\\') { Join-Path $Matches[1] 'config\steamvr.vrsettings' }
+        # SteamPath: die App kann in einer zweiten Bibliothek liegen, config liegt aber im Steam-Ordner (alte Manifeste: aus SteamBin)
+        $steam = $all[-1].M.SteamPath
+        if (-not $steam -and $all[-1].M.SteamBin -match '^(.*)\\steamapps\\') { $steam = $Matches[1] }
+        $cfgFile = if ($steam) { Join-Path $steam 'config\steamvr.vrsettings' }
         if (-not $vrRunning -and -not $NoSteamVRCheck -and $cfgFile -and (Test-Path -LiteralPath $cfgFile)) {
             $c = Get-Content -LiteralPath $cfgFile -Raw -Encoding UTF8 | ConvertFrom-Json
             if ($c.dashboard.laserLength -eq 0 -and $c.dashboard.laserRayWidthScale -eq 0 -and $null -ne $c.dashboard.laserLength) {
@@ -115,6 +118,7 @@ $dirs = @('App','Werkzeuge','FoveatedModul','Toolkit-Eigenbau')
 $games = Join-Path $Root 'FoveatedModul\bin\psvr2_foveated_openvr_games.txt'
 if (Test-Path -LiteralPath $games) {
     foreach ($game in (Get-Content -LiteralPath $games -Encoding UTF8 | Where-Object { $_.Trim() })) {
+        if (-not (Test-Path -LiteralPath $game)) { continue }   # Spiel/Laufwerk weg: -File waere sonst ein Abbruch
         foreach ($o in (Get-ChildItem -LiteralPath $game -Filter openvr_api_orig.dll -File -Recurse -Depth 4 -ErrorAction SilentlyContinue)) {
             try {
                 $cur = Join-Path $o.DirectoryName 'openvr_api.dll'
