@@ -28,7 +28,7 @@ function IsSony($f) { try { $s = Get-AuthenticodeSignature -LiteralPath $f; retu
 function SteamVrRunning { return [bool](Get-Process vrserver, vrcompositor -ErrorAction SilentlyContinue) }
 
 Title 'PSVR2 Master Toolkit  –  Installation'
-Write-Host '  (c) 2026 U.Meder' -ForegroundColor DarkGray
+Write-Host '  (c) 2026 PSVR2 Master Toolkit' -ForegroundColor DarkGray
 Write-Host ''
 Write-Host '  Dieses Programm richtet alles fuer die PS VR2 am PC ein:' -ForegroundColor White
 Write-Host '   - App „PSVR2 Master Toolkit“ (Tests, Messung, erweiterte Einstellungen, Zentrieren, Kalibrierung)'

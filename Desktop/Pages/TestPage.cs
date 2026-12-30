@@ -175,7 +175,7 @@ public abstract class TestPage : PageBase
         var file = Path.Combine(dir, $"{FilePrefix}_{DateTime.Now:yyyy-MM-dd_HH-mm}.txt");
         var sb = new StringBuilder();
         sb.AppendLine($"PSVR2 Master Toolkit – {Label} vom {DateTime.Now:dd.MM.yyyy HH:mm}");
-        sb.AppendLine("© 2026 U.Meder – PSVR2 Master Toolkit");
+        sb.AppendLine("© 2026 PSVR2 Master Toolkit");
         sb.AppendLine(new string('=', 60));
         sb.AppendLine(Overall(_steps.SelectMany(s => s.Findings).ToList()).Item2);
         sb.AppendLine();

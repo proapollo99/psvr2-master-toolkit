@@ -38,7 +38,7 @@ DEINSTALLIEREN
   Hat Steam inzwischen einen neueren Sony-Treiber eingesetzt, bleibt dieser. Foveated-Module in Spielen werden entfernt.
 
 COPYRIGHT
-  © 2026 U.Meder – PSVR2 Master Toolkit. Eigener Code unter der MIT-Lizenz (siehe LICENSE.txt):
+  © 2026 PSVR2 Master Toolkit. Eigener Code unter der MIT-Lizenz (siehe LICENSE.txt):
   Nutzen, Ändern und Weitergeben ist erlaubt, solange der Lizenztext mit Urheberangabe erhalten bleibt.
 
 LIZENZEN
