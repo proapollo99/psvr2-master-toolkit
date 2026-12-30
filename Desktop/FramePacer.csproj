@@ -12,9 +12,9 @@
     <RootNamespace>FramePacer.App</RootNamespace>
     <Product>PSVR2 Master Toolkit</Product>
     <Title>PSVR2 Master Toolkit</Title>
-    <Authors>U.Meder</Authors>
-    <Company>U.Meder</Company>
-    <Copyright>© 2026 U.Meder – PSVR2 Master Toolkit</Copyright>
+    <Authors>PSVR2 Master Toolkit</Authors>
+    <Company>PSVR2 Master Toolkit</Company>
+    <Copyright>© 2026 PSVR2 Master Toolkit</Copyright>
     <AssemblyTitle>PSVR2 Master Toolkit</AssemblyTitle>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <InvariantGlobalization>false</InvariantGlobalization>
