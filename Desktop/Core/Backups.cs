@@ -127,7 +127,7 @@ public static class Backups
             var all = List();
             // Nie geloescht: Treiber-Sicherungen und die aelteste SteamVR-Sicherung (Stand vor der ersten Aenderung durch die App)
             var oldestVr = all.LastOrDefault(b => b.HasVr);
-            bool Protected(BackupInfo b) => b == oldestVr || b.Reason.Contains("toolkit", StringComparison.OrdinalIgnoreCase);
+            bool Protected(BackupInfo b) => b == oldestVr || b.Reason.Contains("toolkit", StringComparison.OrdinalIgnoreCase) || b.Reason == "vor-treiberwechsel";
             var align = all.Where(b => b.Reason == "ausrichtung" && !Protected(b)).Skip(KeepAusrichtung);
             var other = all.Where(b => b.Reason != "ausrichtung" && !Protected(b)).Skip(KeepOther);
             foreach (var b in align.Concat(other))

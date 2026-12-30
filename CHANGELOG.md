@@ -9,6 +9,15 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Da
 
 Mit vier Kameras läuft das Handtracking nur mit eigener Kamera-Einmessung; ohne sie mit den zwei Kameras von SteamVR.
 
+## [2.14.2] – 2026-12-31
+### Behoben
+- Original-Treiber: Prüfsumme wird bei jedem Einsetzen geprüft, nicht nur beim Download.
+- Treiberwechsel nur noch bei der unterstützten Sony-Version; immer nur ein Tausch gleichzeitig.
+- Sicherungen vom Treiberwechsel werden nicht mehr automatisch aufgeräumt.
+- Gemoddeter Treiber wird auch nach einem unterbrochenen Tausch erkannt.
+
+Noch nicht mit Brille getestet.
+
 ## [2.14.1] – 2026-12-31
 ### Geändert
 - Der eigene Treiber heißt in App und Texten „Gemoddeter Treiber“.
