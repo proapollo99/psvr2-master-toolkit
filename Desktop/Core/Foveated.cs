@@ -26,7 +26,7 @@ public static class Foveated
     {
         try
         {
-            return Directory.EnumerateFileSystemEntries(dir, "*", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true })
+            return Directory.EnumerateFileSystemEntries(dir, "*", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 6, IgnoreInaccessible = true })
                 .Select(Path.GetFileName).Where(n => AntiCheat.Any(a => n.StartsWith(a, StringComparison.OrdinalIgnoreCase))).Distinct().Take(3).ToList();
         }
         catch { return new(); }
@@ -111,11 +111,18 @@ public static class Foveated
         foreach (var d in dirs)
         {
             var cur = Path.Combine(d.Folder, "openvr_api.dll");
-            if (d.Installed) { File.Copy(ProxyDll, cur, true); AppLog.Info($"{d.Folder}: Modul aktualisiert."); n++; continue; }
-            if (!Is64Bit(cur)) { AppLog.Warn($"{d.Folder}: 32-Bit – nicht unterstützt, übersprungen."); continue; }
-            File.Move(cur, Path.Combine(d.Folder, "openvr_api_orig.dll"));
-            File.Copy(ProxyDll, cur);
             var ini = Path.Combine(d.Folder, "psvr2_foveated.ini");
+            if (d.Installed)
+            {
+                File.Copy(ProxyDll, cur, true);
+                if (!File.Exists(ini)) File.Copy(DefaultIni, ini);   // nach abgebrochener Installation nachholen
+                AppLog.Info($"{d.Folder}: Modul aktualisiert."); n++; continue;
+            }
+            if (!Is64Bit(cur)) { AppLog.Warn($"{d.Folder}: 32-Bit – nicht unterstützt, übersprungen."); continue; }
+            var orig = Path.Combine(d.Folder, "openvr_api_orig.dll");
+            File.Move(cur, orig);
+            try { File.Copy(ProxyDll, cur); }
+            catch { File.Move(orig, cur, true); throw; }   // sonst fehlte dem Spiel die openvr_api.dll
             if (!File.Exists(ini)) File.Copy(DefaultIni, ini);
             AppLog.Ok($"{d.Folder}: Modul installiert (Original gesichert als openvr_api_orig.dll).");
             n++;

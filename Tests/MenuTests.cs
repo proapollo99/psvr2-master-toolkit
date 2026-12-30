@@ -42,4 +42,19 @@ public sealed class MenuTests : IDisposable
         Assert.Equal("steam", File.ReadAllText(Path.Combine(noOrig, "openvr_api.dll")));
         Assert.Equal("original", File.ReadAllText(Path.Combine(full, "openvr_api.dll")));
     }
+
+    [Fact]
+    public void Foveated_Installation_laesst_bei_Kopierfehler_das_Original_stehen()
+    {
+        Assert.False(File.Exists(Foveated.ProxyDll));   // ohne gebautes Modul schlaegt das Kopieren fehl
+        var game = Directory.CreateDirectory(Path.Combine(_dir, "spiel")).FullName;
+        var dll = new byte[0x46];
+        dll[0x3C] = 0x40; dll[0x44] = 0x64; dll[0x45] = 0x86;   // PE-Kopf: 64 Bit
+        File.WriteAllBytes(Path.Combine(game, "openvr_api.dll"), dll);
+
+        Assert.ThrowsAny<IOException>(() => Foveated.InstallOpenVr(game));
+
+        Assert.Equal(dll, File.ReadAllBytes(Path.Combine(game, "openvr_api.dll")));
+        Assert.False(File.Exists(Path.Combine(game, "openvr_api_orig.dll")));
+    }
 }
