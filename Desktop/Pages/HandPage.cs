@@ -1,5 +1,6 @@
 using System.Windows.Controls;
 using System.Windows;
+using System.IO;
 using FramePacer.App.Controls;
 using FramePacer.Core;
 
@@ -36,6 +37,7 @@ public sealed class HandPage : PageBase
         }
         sp.Children.Add(Ui.Status(Level.Info, "Geht noch nicht mit der Hand: Stick, A, B und Menü. Zum Laufen, Drehen und für Menüs brauchst du einen Controller."));
         if (ToolkitGuard.Official) sp.Children.Add(Ui.Status(Level.Info, "Original-Treiber aktiv: Das Handtracking sieht nur mit den zwei Kameras von SteamVR statt mit allen vier."));
+        else if (!File.Exists(Path.Combine(dir, "kamera4_T.json"))) sp.Children.Add(Ui.Status(Level.Info, "Keine Kamera-Einmessung vorhanden: Das Handtracking nutzt nur die zwei Kameras von SteamVR."));
         var btns = new List<UIElement>();
         if (ready)
         {
@@ -43,7 +45,6 @@ public sealed class HandPage : PageBase
             btns.Add(Ui.Btn("Beenden", (s, _) => Do(() => HandTracking.Stop(dir), (Button)s)));
         }
         sp.Children.Add(Ui.Buttons(btns.ToArray()));
-        else if (!File.Exists(Path.Combine(dir, "kamera4_T.json"))) sp.Children.Add(Ui.Status(Level.Info, "Keine Kamera-Einmessung vorhanden: Das Handtracking nutzt nur die zwei Kameras von SteamVR."));
         sp.Children.Add(Ui.Status(Level.Info, "Erkennungsnetz: nachtrainiert, CC BY-NC-SA 4.0 (nicht kommerziell, u. a. mit HOT3D-Daten). Einzelheiten in HandTracking\\LIZENZ-MODELLE.md."));
         var hint = Ui.Status(Level.Info, "Die Fingersensoren der Controller stellst du auf der Seite „Controller & Vibration“ ein.");
         hint.Margin = new Thickness(0, 12, 0, 0);
