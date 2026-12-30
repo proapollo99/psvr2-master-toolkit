@@ -78,19 +78,19 @@ public sealed class SystemPage : PageBase
                 try { await ToolkitGuard.Use(target); }
                 finally { _tkLast = ToolkitGuard.Check(); Refresh(); MainWindow.Instance?.RefreshStatus(); }
             }, s as Button), official == target);
-            var mine = Choice("Unser Treiber", false); var original = Choice("Original-Treiber", true);
+            var mine = Choice("Gemoddeter Treiber", false); var original = Choice("Original-Treiber", true);
             mine.IsEnabled = official; original.IsEnabled = !official;
             tk.Children.Add(Ui.Row("Treiber", Ui.Buttons(mine, original),
-                "Original = PSVR2 Toolkit von BnuuySolutions (wird beim ersten Mal von GitHub geladen). Damit sind unsere Zusatzfunktionen ausgegraut: Zitterfilter, Sticks, Trigger, Finger, Vibrationsstärke, Sprungwächter, Blick- und Lidschlag-Befehle."));
+                "Original = PSVR2 Toolkit von BnuuySolutions (wird beim ersten Mal von GitHub geladen). Damit sind die Zusatzfunktionen ausgegraut: Zitterfilter, Sticks, Trigger, Finger, Vibrationsstärke, Sprungwächter, Blick- und Lidschlag-Befehle."));
         }
         var btns = new List<UIElement>
         {
             Ui.Btn("Jetzt prüfen", (_, _) => { _tkLast = ToolkitGuard.Check(); AppLog.Add(_tkLast.Level == Level.Ok ? Level.Ok : _tkLast.Level, "PSVR2 Toolkit: " + _tkLast.Text); Refresh(); }, !auto)
         };
         if (ts?.CanReinstall == true)
-            btns.Add(Ui.Btn("Eigenbau wieder einsetzen", async (s, _) => await Ui.Guard(async () =>
+            btns.Add(Ui.Btn("Gemoddeten Treiber wieder einsetzen", async (s, _) => await Ui.Guard(async () =>
             {
-                if (!Ui.Confirm("Eigenbau des PSVR2 Toolkits wieder einsetzen?\nSteamVR wird dafür kurz beendet und neu gestartet. Sonys aktuelle Datei wird vorher gesichert.")) return;
+                if (!Ui.Confirm("Gemoddeten Treiber wieder einsetzen?\nSteamVR wird dafür kurz beendet und neu gestartet. Sonys aktuelle Datei wird vorher gesichert.")) return;
                 await ToolkitGuard.Reinstall(); _tkLast = ToolkitGuard.Check(); Refresh(); MainWindow.Instance?.RefreshStatus();
             }, s as Button), true));
         tk.Children.Add(Ui.Buttons(btns.ToArray()));

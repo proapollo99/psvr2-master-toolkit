@@ -32,7 +32,7 @@ Write-Host '  (c) 2026 U.Meder' -ForegroundColor DarkGray
 Write-Host ''
 Write-Host '  Dieses Programm richtet alles fuer die PS VR2 am PC ein:' -ForegroundColor White
 Write-Host '   - App „PSVR2 Master Toolkit“ (Tests, Messung, erweiterte Einstellungen, Zentrieren, Kalibrierung)'
-Write-Host '   - PSVR2 Toolkit: Eigenbau-Treiber + offizielle Toolkit-/CAPI-Dateien (Eye-Tracking, besseres Tracking)'
+Write-Host '   - PSVR2 Toolkit: gemoddeter Treiber + offizielle Toolkit-/CAPI-Dateien (Eye-Tracking, besseres Tracking)'
 Write-Host '   - Einrichtungsprogramm des Toolkits (Blick-Kalibrierung, Brillensitz)'
 Write-Host '   - Foveated-Modul, Verknuepfungen, Deinstallation'
 Write-Host ''
@@ -86,10 +86,10 @@ if (-not (Test-Path $drv)) {
         Fail 'Ein Toolkit-Treiber ist installiert, aber Sonys Original (driver_playstation_vr2_orig.dll) fehlt. In Steam bei der PlayStation VR2 App „Dateien ueberpruefen“, dann erneut installieren.'
         $doDriver = $false
     } elseif ($SonyOrigHashes -notcontains $sonyHash) {
-        Warn 'Sony hat den PS VR2-Treiber aktualisiert. Der Eigenbau-Treiber passt dann nicht sicher.'
+        Warn 'Sony hat den PS VR2-Treiber aktualisiert. Der gemoddete Treiber passt dann nicht sicher.'
         Warn 'Der Treiber wird deshalb NICHT ersetzt – die App wird trotzdem installiert. Auf ein Toolkit-Update warten.'
         $doDriver = $false
-    } else { Ok 'Sonys Treiber hat die passende Version fuer den Eigenbau-Treiber.' }
+    } else { Ok 'Sonys Treiber hat die passende Version fuer den gemoddeten Treiber.' }
 }
 
 # ------------------------------------------------------------------ 2. SteamVR beenden
@@ -126,7 +126,7 @@ $manifest.Treiber = $doDriver
 $manifest | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $bk 'installation.json')
 
 # ------------------------------------------------------------------ 4. Toolkit
-Step 4 'PSVR2 Toolkit installieren' 'Eigenbau-Treiber (mit erweiterten Einstellungen) + offizielle Toolkit-Dateien. Die CAPI bleibt die offizielle – volle Kompatibilitaet.'
+Step 4 'PSVR2 Toolkit installieren' 'Gemoddeter Treiber (mit erweiterten Einstellungen) + offizielle Toolkit-Dateien. Die CAPI bleibt die offizielle – volle Kompatibilitaet.'
 if ($doDriver) {
     try {
         if (IsSony $drv) {
@@ -139,7 +139,7 @@ if ($doDriver) {
             $src = Join-Path $tmp "Toolkit-Eigenbau\Toolkit-Dateien\$f"
             if (Test-Path $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $SteamBin $f) -Force }
         }
-        Ok 'Eigenbau-Treiber und Toolkit-Dateien installiert.'
+        Ok 'Gemoddeter Treiber und Toolkit-Dateien installiert.'
         $state = @{ EigenbauHash = (Hash $drv); OrigHash = (Hash $orig); Datum = (Get-Date).ToString('s') }
         New-Item -ItemType Directory -Force (Join-Path $InstallRoot 'Toolkit-Eigenbau') | Out-Null
         $state | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $InstallRoot 'Toolkit-Eigenbau\installiert.json')

@@ -104,7 +104,7 @@ public static class ToolkitGuard
             bool origOk = inst.OrigHash == null || Hash(Orig) == inst.OrigHash;
             // Neuer gebauter Eigenbau vorhanden (z. B. mit Feinabstimmung)? Dann darf aktualisiert werden.
             bool newer = File.Exists(EigenbauDll) && Hash(EigenbauDll) != hash;
-            return origOk ? new(TkState.Eigenbau, newer ? "Eigenbau des PSVR2 Toolkits aktiv – eine neuere Eigenbau-Version liegt bereit." : "Eigenbau des PSVR2 Toolkits aktiv (neuester Stand, CAPI offiziell).", Level.Ok, newer)
+            return origOk ? new(TkState.Eigenbau, newer ? "Gemoddeter Treiber aktiv – eine neuere Version liegt bereit." : "Gemoddeter Treiber aktiv (neuester Stand, CAPI offiziell).", Level.Ok, newer)
                           : new(TkState.SonyNeu, "Sonys Original-Treiber hat sich geändert – das Toolkit passt evtl. nicht mehr. Bei Problemen Toolkit aktualisieren.", Level.Warn, false);
         }
         if (signer.Contains("SignPath")) return new(TkState.Offiziell, "Offizielles PSVR2 Toolkit aktiv.", Level.Ok, false);
@@ -118,7 +118,7 @@ public static class ToolkitGuard
         if (!st.CanReinstall) throw new InvalidOperationException("Wiedereinsetzen ist in diesem Zustand nicht sicher: " + st.Text);
         await Swap(EigenbauDll, () => Check().CanReinstall);
         Register();   // neuen Eigenbau und Sonys Original als "bekannt gut" merken
-        AppLog.Ok("Eigenbau des PSVR2 Toolkits wieder eingesetzt.");
+        AppLog.Ok("Gemoddeter Treiber wieder eingesetzt.");
     }
 
     /// <summary>Umschalten geht nur, solange Sonys Original noch die bekannte Version ist.</summary>
@@ -140,10 +140,10 @@ public static class ToolkitGuard
             if (!File.Exists(OfficialDll)) await DownloadOfficial();
             if (!Signer(OfficialDll).Contains("SignPath")) throw new InvalidOperationException("Original-Treiber ohne gültige Signatur – nicht eingesetzt. Datei löschen und erneut versuchen: " + OfficialDll);
         }
-        else if (!File.Exists(EigenbauDll)) throw new InvalidOperationException("Unser Treiber fehlt: " + EigenbauDll);
+        else if (!File.Exists(EigenbauDll)) throw new InvalidOperationException("Gemoddeter Treiber fehlt: " + EigenbauDll);
         await Swap(official ? OfficialDll : EigenbauDll, CanSwitch);
         if (!official) Register();
-        AppLog.Ok(official ? "Original-Treiber (PSVR2 Toolkit) eingesetzt." : "Unser Treiber eingesetzt.");
+        AppLog.Ok(official ? "Original-Treiber (PSVR2 Toolkit) eingesetzt." : "Gemoddeter Treiber eingesetzt.");
     }
 
     static async Task DownloadOfficial()

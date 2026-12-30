@@ -6,7 +6,7 @@ INSTALLIEREN
     1. Voraussetzungen prüfen (Steam, SteamVR, PlayStation VR2 App, passende Sony-Treiberversion)
     2. SteamVR beenden (nur mit deiner Zustimmung)
     3. Bisherige Treiberdateien sichern
-    4. PSVR2 Toolkit installieren: Eigenbau-Treiber (mit erweiterten Einstellungen) + offizielle Toolkit-/CAPI-Dateien
+    4. PSVR2 Toolkit installieren: gemoddeter Treiber (mit erweiterten Einstellungen) + offizielle Toolkit-/CAPI-Dateien
     5. App „PSVR2 Master Toolkit“ installieren (bringt ihre .NET-Laufzeit mit – nichts wird heruntergeladen)
     6. Verknüpfungen auf Desktop und im Startmenü
     7. Erste Schritte
@@ -28,8 +28,8 @@ ERSTE SCHRITTE NACH DER INSTALLATION
 
 WENN STEAM DIE PS VR2-APP AKTUALISIERT
   Steam ersetzt dabei den Toolkit-Treiber durch Sonys Original. Die App meldet das unter „System“ und
-  setzt den Eigenbau auf Knopfdruck wieder ein – oder die Installation einfach erneut ausführen.
-  Hat Sony eine NEUE Treiberversion geliefert, installiert der Installer den Eigenbau absichtlich nicht
+  setzt den gemoddeten Treiber auf Knopfdruck wieder ein – oder die Installation einfach erneut ausführen.
+  Hat Sony eine NEUE Treiberversion geliefert, installiert der Installer den gemoddeten Treiber absichtlich nicht
   (er passt dann nicht sicher) – auf ein Toolkit-Update warten.
 
 DEINSTALLIEREN

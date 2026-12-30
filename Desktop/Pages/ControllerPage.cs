@@ -186,7 +186,7 @@ public sealed class ControllerPage : PageBase
         var findings = new List<(string name, PoseLog.Finding f)>();
         foreach (var (name, s) in _pose.OrderBy(p => p.Key))
         {
-            if (s.Samples == 0) { tiles.Children.Add(Ui.Metric(name, "–", "keine Aufzeichnung (Eigenbau-Treiber aktiv?)", Level.Info)); continue; }
+            if (s.Samples == 0) { tiles.Children.Add(Ui.Metric(name, "–", "keine Aufzeichnung (gemoddeter Treiber aktiv?)", Level.Info)); continue; }
             tiles.Children.Add(Ui.Metric($"{name} · Positionen", $"{s.Samples}", $"{Ui.N(s.Hz, 0)} pro Sekunde · {s.ImuSamples} Sensorwerte", Level.Info));
             tiles.Children.Add(Ui.Metric($"{name} · Sprünge im Treiber", $"{s.DriverSteps}", "Schritte ab 8 cm zwischen zwei Positionen", s.DriverSteps == 0 ? Level.Ok : Level.Warn));
             findings.AddRange(s.Findings.Select(f => (name, f)));
@@ -236,7 +236,7 @@ public sealed class ControllerPage : PageBase
                 $"Vibration {I("toolsHapticStrength", 100)} % · {(VrConfig.Bool(x, "useEnhancedHaptics") == false ? "Sony-Vibration" : $"erweiterte Haptik, Tonhöhe {I("toolsHapticPitch", 100)} %")}"));
         }
         catch (InvalidOperationException ex) { sp.Children.Add(Ui.Status(Level.Warn, ex.Message)); }
-        return Ui.Card("Technik-Übersicht zum letzten Test", sp, "Werte aus dem Protokoll des Eigenbau-Treibers während des Tests.");
+        return Ui.Card("Technik-Übersicht zum letzten Test", sp, "Werte aus dem Protokoll des gemoddeten Treibers während des Tests.");
     }
     (Level level, string text, string counts)? _swapResult;
 

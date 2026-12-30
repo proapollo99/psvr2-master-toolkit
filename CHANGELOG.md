@@ -4,7 +4,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Da
 
 ## [2.14.0] – 2026-12-31
 ### Neu
-- Seite „System“: Umschalter „Unser Treiber“ / „Original-Treiber“ (PSVR2 Toolkit v1.0.0-experimental-4, Download mit fester Prüfsumme). Beim Original sind die Funktionen ausgegraut, die es nur mit unserem Treiber gibt.
+- Seite „System“: Umschalter „Gemoddeter Treiber“ / „Original-Treiber“ (PSVR2 Toolkit v1.0.0-experimental-4, Download mit fester Prüfsumme). Beim Original sind die Funktionen ausgegraut, die es nur mit dem gemoddeten Treiber gibt.
 
 Noch nicht mit Brille getestet.
 

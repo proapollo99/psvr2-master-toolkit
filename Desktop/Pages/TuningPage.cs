@@ -35,17 +35,17 @@ public sealed class TuningPage : PageBase
         var tk = ToolkitGuard.Check();
         bool tuning = DriverHasTuning();
         if (tk.State == TkState.Offiziell)
-            st.Children.Add(Ui.Status(Level.Info, "Original-Toolkit aktiv: Ausgegraute Einstellungen gibt es nur mit unserem Treiber. Umschalten auf der Seite „System“."));
+            st.Children.Add(Ui.Status(Level.Info, "Original-Toolkit aktiv: Ausgegraute Einstellungen gibt es nur mit dem gemoddeten Treiber. Umschalten auf der Seite „System“."));
         else if (tk.State == TkState.Eigenbau && tuning)
-            st.Children.Add(Ui.Status(Level.Ok, "Eigenbau-Toolkit mit erweiterten Einstellungen ist aktiv – Änderungen wirken sofort, auch mitten im Spiel."));
+            st.Children.Add(Ui.Status(Level.Ok, "Gemoddeter Treiber mit erweiterten Einstellungen ist aktiv – Änderungen wirken sofort, auch mitten im Spiel."));
         else if (tk.State == TkState.Eigenbau)
-            st.Children.Add(Ui.Status(Level.Warn, "Der installierte Eigenbau-Treiber ist eine ältere Version ohne die erweiterten Einstellungen. Neue Version einsetzen (SteamVR startet dabei neu), dann wirken die Werte."));
+            st.Children.Add(Ui.Status(Level.Warn, "Der installierte gemoddete Treiber ist eine ältere Version ohne die erweiterten Einstellungen. Neue Version einsetzen (SteamVR startet dabei neu), dann wirken die Werte."));
         else
-            st.Children.Add(Ui.Status(Level.Warn, "Die Werte für Bewegung, Sticks, Trigger und Finger wirken nur mit dem Eigenbau-Toolkit-Treiber. Installiert ist: " + tk.Text));
+            st.Children.Add(Ui.Status(Level.Warn, "Die Werte für Bewegung, Sticks, Trigger und Finger wirken nur mit dem gemoddeten Treiber. Installiert ist: " + tk.Text));
         if (tk.State != TkState.Offiziell && !(tk.State == TkState.Eigenbau && tuning) && File.Exists(ToolkitGuard.EigenbauDll))
-            st.Children.Add(Ui.Buttons(Ui.Btn("Neuen Eigenbau-Treiber einsetzen", async (b, _) => await Ui.Guard(async () =>
+            st.Children.Add(Ui.Buttons(Ui.Btn("Neuen gemoddeten Treiber einsetzen", async (b, _) => await Ui.Guard(async () =>
             {
-                if (!Ui.Confirm("Den Eigenbau-Treiber jetzt einsetzen? Der aktuelle Treiber wird gesichert, SteamVR startet neu (ein laufendes Spiel wird beendet).")) return;
+                if (!Ui.Confirm("Den gemoddeten Treiber jetzt einsetzen? Der aktuelle Treiber wird gesichert, SteamVR startet neu (ein laufendes Spiel wird beendet).")) return;
                 await ToolkitGuard.Reinstall(); Refresh();
             }, b as Button), true)));
         st.Children.Add(Ui.Status(Level.Info, "Alle Werte sind am Anfang neutral – dann verhält sich alles genau wie mit dem Original-Toolkit. Jede Änderung wird vorher gesichert."));
@@ -78,7 +78,7 @@ public sealed class TuningPage : PageBase
         sk.Children.Add(Ui.Row("Höchsttempo", Ui.Tune(20, 100, I("toolsStickMax", 100), 5, v => $"{v:F0} %", v => Set("toolsStickMax", (int)v, 100, "stick-hoechsttempo"), 100),
             "So viel meldet der Stick bei vollem Anschlag. Niedriger = Drehen und Laufen werden langsamer, auch in SteamVR-Menüs. Manche Spiele haben eine eigene Totzone oder unterscheiden Gehen und Rennen nach dem Ausschlag: Passiert bei kleinen Werten nichts mehr, wieder höher stellen. 100 % = wie original."));
         if (I("toolsStickMax", 100) < 100 && !DriverHasStickMax())
-            sk.Children.Add(Ui.Status(Level.Warn, "Das Höchsttempo wirkt erst mit dem neuen Eigenbau-Treiber (oben einsetzen und SteamVR neu starten)."));
+            sk.Children.Add(Ui.Status(Level.Warn, "Das Höchsttempo wirkt erst mit dem neuen gemoddeten Treiber (oben einsetzen und SteamVR neu starten)."));
         sk.Children.Add(Ui.Row("Kennlinie", Ui.Tune(50, 300, I("toolsStickCurve", 100), 5, v => Math.Abs(v - 100) < 1 ? "linear" : v < 100 ? $"schnell {v / 100:F2}" : $"fein {v / 100:F2}", v => Set("toolsStickCurve", (int)v, 100, "stick-kennlinie"), 100),
             "Rechts (fein) = kleine Auslenkungen bewegen sehr genau, volle Geschwindigkeit erst am Rand. Links (schnell) = reagiert schon bei kleinen Bewegungen kräftig. 1,00 = linear wie original."));
         Add(Ui.Card("Analog-Sticks", OwnOnly(sk)));
@@ -237,7 +237,7 @@ public sealed class TuningPage : PageBase
     static bool SayOwnOnly()
     {
         if (!ToolkitGuard.Official) return false;
-        Speech.Say("Nur mit unserem Treiber", true);
+        Speech.Say("Nur mit dem gemoddeten Treiber", true);
         return true;
     }
 
