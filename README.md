@@ -89,7 +89,7 @@ Alle Seiten: [docs/BEDIENUNG.md](docs/BEDIENUNG.md)
 ## Installation (Endnutzer)
 
 1. `PSVR2-Master-Toolkit-Installation.exe` von der [Release-Seite](https://github.com/proapollo99/psvr2-master-toolkit/releases) herunterladen und starten (selbst bauen: `Installer\Installer-bauen.ps1`).
-2. Der Assistent prüft Voraussetzungen, sichert die bisherigen Treiberdateien, installiert Eigenbau-Treiber + App
+2. Der Assistent prüft Voraussetzungen, sichert die bisherigen Treiberdateien, installiert den gemoddeten Treiber + App
    nach `%LOCALAPPDATA%\Programs\PSVR2-Master-Toolkit` (keine Adminrechte) und legt Verknüpfungen an.
 3. Blockiert ein Virenscanner die EXE: ZIP entpacken und `Installieren.cmd` starten.
 

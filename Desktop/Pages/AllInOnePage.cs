@@ -89,7 +89,7 @@ public sealed class AllInOnePage : TestPage
         AddF(0, tk.State switch
         {
             TkState.Eigenbau or TkState.Offiziell => new(Cat.Ok, tk.Text),
-            TkState.ErsetztGleicheSony => new(Cat.Software, "Steam hat den Toolkit-Treiber durch Sonys Original ersetzt.", Tun: "Seite „System“ → „Eigenbau wieder einsetzen“."),
+            TkState.ErsetztGleicheSony => new(Cat.Software, "Steam hat den Toolkit-Treiber durch Sonys Original ersetzt.", Tun: "Seite „System“ → „Gemoddeten Treiber wieder einsetzen“."),
             TkState.SonyNeu => new(Cat.Software, "Sony hat den Treiber aktualisiert – Toolkit passt nicht mehr.", Tun: "Auf ein passendes Toolkit-Update warten bzw. neu bauen."),
             TkState.FehltOrig => new(Cat.Software, tk.Text, Tun: "Installation reparieren (Anleitung im Ordner PSVR2-Toolkit-Eigenbau)."),
             _ => new(Cat.Hinweis, tk.Text),

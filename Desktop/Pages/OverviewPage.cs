@@ -60,7 +60,7 @@ public sealed class OverviewPage : PageBase
         if (!gs.HasValue || Math.Abs(pct - nat) > 5) rec.Children.Add(Ui.Status(Level.Warn, $"Auflösung ist nicht Display-nativ ({nat} %)."));
         if (!WindowsTweaks.AllOptimal) rec.Children.Add(Ui.Status(Level.Warn, "Windows-Bremsen aktiv: " + string.Join(", ", WindowsTweaks.Checks().Where(c => !c.Ok).Select(c => c.Name)) + " → System → „Alles auf einmal optimal setzen“."));
         var tks = AppSettings.Current.ToolkitGuardAuto ? ToolkitGuard.Check() : null;
-        if (tks != null && tks.Level is Level.Bad or Level.Warn) rec.Children.Add(Ui.Status(tks.Level, tks.Text + (tks.CanReinstall ? " → System → „Eigenbau wieder einsetzen“." : "")));
+        if (tks != null && tks.Level is Level.Bad or Level.Warn) rec.Children.Add(Ui.Status(tks.Level, tks.Text + (tks.CanReinstall ? " → System → „Gemoddeten Treiber wieder einsetzen“." : "")));
         if (broken) rec.Children.Add(Ui.Status(Level.Bad, "SteamVR-Verbindungsdienst ausgefallen – neue Spiele bekommen keine Verbindung."));
         if (rec.Children.Count == 0) rec.Children.Add(Ui.Status(Level.Ok, "Alles optimal eingestellt."));
         rec.Children.Add(Ui.Buttons(
