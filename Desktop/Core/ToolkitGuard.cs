@@ -118,8 +118,10 @@ public static class ToolkitGuard
                 var bk = Path.Combine(Paths.Backups, $"{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}_vor-toolkit-wiederherstellung");
                 Directory.CreateDirectory(bk);
                 File.Copy(Driver, Path.Combine(bk, "driver_playstation_vr2.dll"));
-                // Sonys Datei (bzw. aelterer Eigenbau) an Treiber-Stelle: gesichert, dann den Eigenbau einsetzen
-                File.Copy(EigenbauDll, Driver, true);
+                // Gesichert, jetzt den Eigenbau einsetzen: erst daneben kopieren, dann in einem Schritt tauschen –
+                // bei Fehler (Platte voll, SteamVR inzwischen gestartet) bleibt der alte Treiber vollstaendig
+                File.Copy(EigenbauDll, Driver + ".neu", true);
+                File.Move(Driver + ".neu", Driver, true);
             });
             _cache = null;
             Register();   // neuen Eigenbau und Sonys Original als "bekannt gut" merken

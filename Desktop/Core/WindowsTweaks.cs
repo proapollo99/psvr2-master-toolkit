@@ -147,7 +147,11 @@ public static class WindowsTweaks
         if (s.GameDVR_Enabled is int a) Registry.SetValue(KDvr, "GameDVR_Enabled", a, RegistryValueKind.DWord);
         if (s.AppCaptureEnabled is int b) Registry.SetValue(KCap, "AppCaptureEnabled", b, RegistryValueKind.DWord);
         if (s.AutoGameModeEnabled is int c) Registry.SetValue(KBar, "AutoGameModeEnabled", c, RegistryValueKind.DWord);
-        if (Guid.TryParse(s.PowerScheme, out var ps)) PowerSetActiveScheme(IntPtr.Zero, ref ps);
+        if (Guid.TryParse(s.PowerScheme, out var ps) && PowerSetActiveScheme(IntPtr.Zero, ref ps) != 0)
+        {
+            AppLog.Warn("Gesicherter Energieplan fehlt – USB-, PCIe- und Schlaf-Werte bleiben unverändert.");
+            return;   // sonst landeten sie im gerade aktiven, fremden Plan
+        }
         if (s.UsbSuspendAc is int d) UsbSuspendAc = d;
         if (s.PcieLinkAc is int e) PcieLinkAc = e;
         if (s.SleepAc is int f) SleepAc = f;
