@@ -23,6 +23,7 @@ public sealed class EyePage : PageBase
 
         // ---- Ohne Controller: Klick am Kopf-Zeiger und Lidschlag
         var hc = new StackPanel();
+        if (ToolkitGuard.Official) Add(Ui.Status(Level.Info, "Original-Toolkit aktiv: Blick- und Lidschlag-Befehle gibt es nur mit unserem Treiber. Umschalten auf der Seite „System“."));
         hc.Children.Add(Ui.Status(Level.Info, "Braucht den Eigenbau-Treiber. Änderungen wirken sofort, ein SteamVR-Neustart ist nur für den Laserstrahl nötig. Sind beide Controller aus, siehst du im SteamVR-Menü, in Spielen und in Apps den Punkt dieser App, wenn „Blickpunkt anzeigen“ an ist; dafür muss sie laufen. In Spielen ist beides pausiert, bis du es im Reiter „Spiele“ beim jeweiligen Spiel einschaltest; nur viermal blinzeln öffnet dort weiter das SteamVR-Menü. Mit eingeschalteten Controllern ruht alles. Die Master Tools müssen dafür laufen (auch im Infobereich). Dann vertritt außerdem ein virtueller Controller am Kopf deine rechte Hand, damit Bestätigen und Kontextmenü auch in Apps ankommen; schaltest du einen echten Controller an, ist er weg."));
         bool dwOn = Bo("toolsDwellClick", false);
         hc.Children.Add(Ui.Row("Verweil-Klick", Ui.Switch(dwOn ? "an" : "aus", dwOn, v => SetBool("toolsDwellClick", v, false, "verweil-klick")),
@@ -45,6 +46,7 @@ public sealed class EyePage : PageBase
         hc.Children.Add(Ui.Row("Pause zwischen Lidschlägen", Ui.Tune(250, 800, I("toolsBlinkGapMs", 300), 50, v => $"{v:F0} ms", v => Set("toolsBlinkGapMs", (int)v, 300, "blinzel-pause"), 300),
             "So weit dürfen zwei Lidschläge einer Folge höchstens auseinander liegen. Größer = leichter, aber mehr Fehlauslösungen."));
         hc.Children.Add(Calibration(I("toolsBlinkGapMs", BlinkCalibration.DefaultGapMs)));
+        foreach (UIElement child in hc.Children) OwnOnly(child);
         bool noBeam = false;
         try { noBeam = VrConfig.LaserHidden(VrConfig.Read()); } catch { }
         hc.Children.Add(Ui.Row("Laserstrahl ausblenden", Ui.Switch(noBeam ? "an" : "aus", noBeam, v => _ = Ui.Guard(async () =>

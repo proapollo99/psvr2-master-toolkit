@@ -55,9 +55,9 @@ public static class HeadDot
             _cfg = VrConfig.Read();
             var c = VrConfig.Section(_cfg, "playstation_vr2_ex");
             bool dwell = VrConfig.Bool(c, "toolsDwellClick") ?? false, blink = VrConfig.Bool(c, "toolsBlinkOn") ?? false;
-            _on = dwell || blink;
+            _on = (dwell || blink) && !ToolkitGuard.Official;   // Klicks macht nur unser Treiber
             _show = VrConfig.Bool(c, "toolsDotShow") ?? false;       // nur die Anzeige, die Freigabe läuft weiter
-            _want = _show && Wanted(s, dwell, blink);
+            _want = _on && _show && Wanted(s, dwell, blink);
         }
         catch (Exception ex) { Warn(ex); }
         if (_timer == null)

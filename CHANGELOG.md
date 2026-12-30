@@ -2,6 +2,12 @@
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
 
+## [2.14.0] – 2026-12-31
+### Neu
+- Seite „System“: Umschalter „Unser Treiber“ / „Original-Treiber“ (PSVR2 Toolkit v1.0.0-experimental-4, Download mit fester Prüfsumme). Beim Original sind die Funktionen ausgegraut, die es nur mit unserem Treiber gibt.
+
+Noch nicht mit Brille getestet.
+
 ## [2.13.0] – 2026-12-24
 ### Behoben
 - App beendet die OpenVR-Verbindung, wenn SteamVR sich schließt (vorher wurde sie hart beendet).

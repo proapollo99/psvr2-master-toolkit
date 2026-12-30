@@ -34,13 +34,15 @@ public sealed class TuningPage : PageBase
         var st = new StackPanel();
         var tk = ToolkitGuard.Check();
         bool tuning = DriverHasTuning();
-        if (tk.State == TkState.Eigenbau && tuning)
+        if (tk.State == TkState.Offiziell)
+            st.Children.Add(Ui.Status(Level.Info, "Original-Toolkit aktiv: Ausgegraute Einstellungen gibt es nur mit unserem Treiber. Umschalten auf der Seite „System“."));
+        else if (tk.State == TkState.Eigenbau && tuning)
             st.Children.Add(Ui.Status(Level.Ok, "Eigenbau-Toolkit mit erweiterten Einstellungen ist aktiv – Änderungen wirken sofort, auch mitten im Spiel."));
         else if (tk.State == TkState.Eigenbau)
             st.Children.Add(Ui.Status(Level.Warn, "Der installierte Eigenbau-Treiber ist eine ältere Version ohne die erweiterten Einstellungen. Neue Version einsetzen (SteamVR startet dabei neu), dann wirken die Werte."));
         else
             st.Children.Add(Ui.Status(Level.Warn, "Die Werte für Bewegung, Sticks, Trigger und Finger wirken nur mit dem Eigenbau-Toolkit-Treiber. Installiert ist: " + tk.Text));
-        if (!(tk.State == TkState.Eigenbau && tuning) && File.Exists(ToolkitGuard.EigenbauDll))
+        if (tk.State != TkState.Offiziell && !(tk.State == TkState.Eigenbau && tuning) && File.Exists(ToolkitGuard.EigenbauDll))
             st.Children.Add(Ui.Buttons(Ui.Btn("Neuen Eigenbau-Treiber einsetzen", async (b, _) => await Ui.Guard(async () =>
             {
                 if (!Ui.Confirm("Den Eigenbau-Treiber jetzt einsetzen? Der aktuelle Treiber wird gesichert, SteamVR startet neu (ein laufendes Spiel wird beendet).")) return;
@@ -67,7 +69,7 @@ public sealed class TuningPage : PageBase
             "Fängt Positionssprünge der Kamera-Ortung ab (ab 5 cm), wenn der Beschleunigungssensor im Controller dabei ruhig bleibt. Echte, auch schnelle Bewegung läuft unverändert durch. Die Hand bleibt auf ihrer Bahn und gleicht sich nach etwa 0,1–0,5 s weich an die neue Position an, sie hängt also nie dauerhaft falsch. Standard: aus."));
         mv.Children.Add(Ui.Row("Handwinkel", Ui.Tune(-45, 45, I("toolsPosePitchDeg", 0), 1, v => $"{v:+0;−0;0}°", v => Set("toolsPosePitchDeg", (int)v, 0, "handwinkel"), 0),
             "Neigt Hand, Waffe und Laserpointer gegenüber dem Controller. Plus = zeigt weiter nach oben. Hilft, wenn der Zeiger beim natürlichen Halten zu tief oder zu hoch zielt."));
-        Add(Ui.Card("Bewegung & Laserpointer", mv));
+        Add(Ui.Card("Bewegung & Laserpointer", OwnOnly(mv)));
 
         // ---- Sticks
         var sk = new StackPanel();
@@ -79,7 +81,7 @@ public sealed class TuningPage : PageBase
             sk.Children.Add(Ui.Status(Level.Warn, "Das Höchsttempo wirkt erst mit dem neuen Eigenbau-Treiber (oben einsetzen und SteamVR neu starten)."));
         sk.Children.Add(Ui.Row("Kennlinie", Ui.Tune(50, 300, I("toolsStickCurve", 100), 5, v => Math.Abs(v - 100) < 1 ? "linear" : v < 100 ? $"schnell {v / 100:F2}" : $"fein {v / 100:F2}", v => Set("toolsStickCurve", (int)v, 100, "stick-kennlinie"), 100),
             "Rechts (fein) = kleine Auslenkungen bewegen sehr genau, volle Geschwindigkeit erst am Rand. Links (schnell) = reagiert schon bei kleinen Bewegungen kräftig. 1,00 = linear wie original."));
-        Add(Ui.Card("Analog-Sticks", sk));
+        Add(Ui.Card("Analog-Sticks", OwnOnly(sk)));
 
         // ---- Trigger
         var tr = new StackPanel();
@@ -87,7 +89,7 @@ public sealed class TuningPage : PageBase
             "Erst ab hier zählt der Trigger. Höher = leichtes Antippen löst nicht versehentlich aus."));
         tr.Children.Add(Ui.Row("Voll gedrückt bei", Ui.Tune(40, 100, I("toolsTriggerEnd", 100), 1, v => $"{v:F0} %", v => Set("toolsTriggerEnd", (int)v, 100, "trigger-ende"), 100),
             "Hier gilt der Trigger schon als ganz durchgedrückt. Niedriger = Schuss/Greifen löst früher aus, weniger Kraft nötig. Liegt mindestens 10 % über dem Beginn (sonst passt der Treiber es an)."));
-        Add(Ui.Card("Trigger L2 / R2", tr));
+        Add(Ui.Card("Trigger L2 / R2", OwnOnly(tr)));
 
         // ---- Finger
         var fg = new StackPanel();
@@ -96,7 +98,7 @@ public sealed class TuningPage : PageBase
             "Aus = die virtuelle Hand bleibt ruhig offen, die Finger zucken nicht mehr mit. Tasten funktionieren weiterhin normal."));
         fg.Children.Add(Ui.Row("Finger-Empfindlichkeit", Ui.Tune(25, 400, I("toolsFingerGain", 100), 5, v => $"{v:F0} %", v => Set("toolsFingerGain", (int)v, 100, "finger-empfindlichkeit"), 100),
             "Wie stark die Annäherungs-Sensoren an L1/L2/R1/R2 reagieren (Finger knapp über der Taste). Höher = Finger werden früher als gekrümmt erkannt. Die Berührung der Tasten selbst ist ein fester Sensor und nicht einstellbar."));
-        Add(Ui.Card("Fingersensoren der Controller", fg));
+        Add(Ui.Card("Fingersensoren der Controller", OwnOnly(fg)));
 
         // ---- Vibration
         var vb = new StackPanel();
@@ -115,15 +117,15 @@ public sealed class TuningPage : PageBase
             TestSoon();
         }
         int Val(string key) => _draft.TryGetValue(key, out var v) ? v.GetValue<int>() : I(key, 100);
-        vb.Children.Add(Ui.Row("Vibrationsstärke", Ui.Tune(0, 200, Val("toolsHapticStrength"), 10, v => $"{v:F0} %", v => Draft("toolsHapticStrength", (int)v), 100, needApply: false),
-            "100 % = wie bisher, 0 % = aus. Mit „Erweiterte Haptik“ ist ab etwa 160 % das Maximum erreicht. Die Stufe im Menü „PS VR2-Einstellungen“ gilt zusätzlich."));
+        vb.Children.Add(OwnOnly(Ui.Row("Vibrationsstärke", Ui.Tune(0, 200, Val("toolsHapticStrength"), 10, v => $"{v:F0} %", v => Draft("toolsHapticStrength", (int)v), 100, needApply: false),
+            "100 % = wie bisher, 0 % = aus. Mit „Erweiterte Haptik“ ist ab etwa 160 % das Maximum erreicht. Die Stufe im Menü „PS VR2-Einstellungen“ gilt zusätzlich.")));
         bool enh = _draft.TryGetValue("useEnhancedHaptics", out var draftEnh) ? draftEnh.GetValue<bool>() : Bo("useEnhancedHaptics", true);
         vb.Children.Add(Ui.Row("Erweiterte Haptik (Toolkit)", Ui.Switch(enh ? "an" : "aus", enh, v => { Draft("useEnhancedHaptics", v); Refresh(); }),
             "Aus = Sonys Original-Vibration (dumpfer und kräftiger). An = Vibration des Toolkits mit einstellbarer Tonhöhe."));
-        if (enh) vb.Children.Add(Ui.Row("Tonhöhe des Brummens", Ui.Tune(25, 150, Val("toolsHapticPitch"), 5, v => $"{v:F0} %", v => Draft("toolsHapticPitch", (int)v), 100, needApply: false),
-            "Niedriger = tiefer und dumpfer, höher = heller. 100 % = wie vom Spiel vorgegeben."));
-        vb.Children.Add(Ui.Row("Vibration testen", Ui.Btn("Testen", (_, _) => TestSoon()),
-            "Beide Controller vibrieren kurz mit der aktuellen Einstellung. SteamVR muss laufen, die Controller müssen an sein."));
+        if (enh) vb.Children.Add(OwnOnly(Ui.Row("Tonhöhe des Brummens", Ui.Tune(25, 150, Val("toolsHapticPitch"), 5, v => $"{v:F0} %", v => Draft("toolsHapticPitch", (int)v), 100, needApply: false),
+            "Niedriger = tiefer und dumpfer, höher = heller. 100 % = wie vom Spiel vorgegeben.")));
+        vb.Children.Add(OwnOnly(Ui.Row("Vibration testen", Ui.Btn("Testen", (_, _) => TestSoon()),
+            "Beide Controller vibrieren kurz mit der aktuellen Einstellung. SteamVR muss laufen, die Controller müssen an sein.")));
         apply = Ui.Btn("Übernehmen", async (_, _) => await Ui.Guard(async () =>
         {
             var values = _draft.ToDictionary(x => x.Key, x => x.Value.DeepClone());
@@ -232,8 +234,16 @@ public sealed class TuningPage : PageBase
     static readonly int[] SmoothLevels = { 0, 15, 35, 55, 75 };
     static readonly string[] SmoothNames = { "aus", "leicht", "mittel", "stark", "sehr stark" };
 
+    static bool SayOwnOnly()
+    {
+        if (!ToolkitGuard.Official) return false;
+        Speech.Say("Nur mit unserem Treiber", true);
+        return true;
+    }
+
     public static void CycleSmoothing()
     {
+        if (SayOwnOnly()) return;
         int cur = 0;
         try { cur = (int)Math.Round(VrConfig.Num(VrConfig.Section(VrConfig.Read(), Sec), "toolsPoseSmoothing") ?? 0); } catch { }
         int i = (Array.IndexOf(SmoothLevels, cur) + 1) % SmoothLevels.Length;
@@ -245,6 +255,7 @@ public sealed class TuningPage : PageBase
 
     public static void ToggleFingers()
     {
+        if (SayOwnOnly()) return;
         bool on = true;
         try { on = VrConfig.Bool(VrConfig.Section(VrConfig.Read(), Sec), "toolsFingerTracking") ?? true; } catch { }
         bool nv = !on;

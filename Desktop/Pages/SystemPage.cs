@@ -66,11 +66,23 @@ public sealed class SystemPage : PageBase
         // ---- PSVR2 Toolkit (Waechter: standardmaessig aus, nur bei Bedarf)
         var tk = new StackPanel();
         bool auto = AppSettings.Current.ToolkitGuardAuto;
-        var ts = auto ? ToolkitGuard.Check() : _tkLast;
-        if (ts == null)
-            tk.Children.Add(Ui.Status(Level.Info, "Nicht geprüft. Bei Bedarf „Jetzt prüfen“ – z. B. nach einem Update der „PlayStation VR2 App“ oder wenn Eye-Tracking fehlt."));
-        else
-            tk.Children.Add(Ui.Status(ts.Level, ts.Text));
+        var now = ToolkitGuard.Check();
+        var ts = auto ? now : _tkLast;
+        tk.Children.Add(Ui.Status(now.Level, now.Text));
+        if (now.State is TkState.Eigenbau or TkState.Offiziell)
+        {
+            bool official = now.State == TkState.Offiziell;
+            Button Choice(string label, bool target) => Ui.Btn(label, async (s, _) => await Ui.Guard(async () =>
+            {
+                if (!Ui.Confirm($"Auf „{label}“ umschalten?\nSteamVR wird dafür beendet und neu gestartet (ein laufendes Spiel wird geschlossen). Der jetzige Treiber wird gesichert.")) return;
+                try { await ToolkitGuard.Use(target); }
+                finally { _tkLast = ToolkitGuard.Check(); Refresh(); MainWindow.Instance?.RefreshStatus(); }
+            }, s as Button), official == target);
+            var mine = Choice("Unser Treiber", false); var original = Choice("Original-Treiber", true);
+            mine.IsEnabled = official; original.IsEnabled = !official;
+            tk.Children.Add(Ui.Row("Treiber", Ui.Buttons(mine, original),
+                "Original = PSVR2 Toolkit von BnuuySolutions (wird beim ersten Mal von GitHub geladen). Damit sind unsere Zusatzfunktionen ausgegraut: Zitterfilter, Sticks, Trigger, Finger, Vibrationsstärke, Sprungwächter, Blick- und Lidschlag-Befehle."));
+        }
         var btns = new List<UIElement>
         {
             Ui.Btn("Jetzt prüfen", (_, _) => { _tkLast = ToolkitGuard.Check(); AppLog.Add(_tkLast.Level == Level.Ok ? Level.Ok : _tkLast.Level, "PSVR2 Toolkit: " + _tkLast.Text); Refresh(); }, !auto)

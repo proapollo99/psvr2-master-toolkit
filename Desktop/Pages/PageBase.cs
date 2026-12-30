@@ -38,6 +38,13 @@ public abstract class PageBase : UserControl
     /// <summary>SteamVR beendet sich: laufende Tests abbrechen.</summary>
     public virtual void OnSteamVrQuit() { }
 
+    /// <summary>Graut aus, was es nur mit unserem Treiber gibt, solange der Original-Treiber aktiv ist.</summary>
+    protected static T OwnOnly<T>(T element) where T : UIElement
+    {
+        if (ToolkitGuard.Official) { element.IsEnabled = false; element.Opacity = 0.4; }
+        return element;
+    }
+
     protected void Set(string key, int value, int def, string reason) =>
         Write(key, value, value == def, $"{reason}-{value}", $"{reason} = {value}");
 
