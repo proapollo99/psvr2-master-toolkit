@@ -29,7 +29,7 @@ public class DriverFilesTests
     {
         var zip = Zip("driver_playstation_vr2.dll");
         var hash = Sha(zip);
-        zip[^1] ^= 1;
+        zip[zip.AsSpan().IndexOf("driver_"u8) + "driver_playstation_vr2.dll".Length] ^= 1;   // Inhalt aendern, Archiv bleibt lesbar
         Assert.Throws<InvalidDataException>(() => DriverFiles.FromVerifiedZip(zip, hash));
         var other = Zip("fremd.dll");
         Assert.Throws<InvalidDataException>(() => DriverFiles.FromVerifiedZip(other, Sha(other)));
@@ -40,7 +40,9 @@ public class DriverFilesTests
     {
         var gate = new TaskCompletionSource();
         var first = DriverFiles.Exclusive(() => gate.Task);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => DriverFiles.Exclusive(() => Task.CompletedTask));
+        bool ran = false;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DriverFiles.Exclusive(() => { ran = true; return Task.CompletedTask; }));
+        Assert.False(ran);
         gate.SetResult();
         await first;
         await DriverFiles.Exclusive(() => Task.CompletedTask);   // danach wieder frei

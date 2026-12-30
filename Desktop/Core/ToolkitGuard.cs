@@ -95,7 +95,7 @@ public static class ToolkitGuard
         {
             // Steam hat Sonys Treiber an die Stelle des Toolkits gesetzt (Update oder Dateipruefung)
             var h = Hash(Driver);
-            if (inst?.OrigHash != null && h == inst.OrigHash && File.Exists(EigenbauDll))
+            if (h == SonyHash && File.Exists(EigenbauDll))
                 return new(TkState.ErsetztGleicheSony, "Steam hat den Toolkit-Treiber durch Sonys Original ersetzt (gleiche Sony-Version). Ohne Toolkit: kein Eye-Tracking, schlechteres Controller-Tracking.", Level.Bad, true);
             return new(TkState.SonyNeu, "Sony hat den PSVR2-Treiber aktualisiert – das Toolkit ist aus. Erst einsetzen, wenn das PSVR2 Toolkit die neue Version unterstützt (Hooks passen sonst nicht).", Level.Bad, false);
         }
@@ -103,7 +103,7 @@ public static class ToolkitGuard
         // Auch ohne (aktuellen) Merkzettel erkennen, z. B. wenn die App direkt nach einem Tausch beendet wurde
         if (hash == inst?.EigenbauHash || (File.Exists(EigenbauDll) && hash == Hash(EigenbauDll)))
         {
-            bool origOk = inst?.OrigHash == null || Hash(Orig) == inst.OrigHash;
+            bool origOk = Hash(Orig) == SonyHash;
             // Neuer gebauter Eigenbau vorhanden (z. B. mit Feinabstimmung)? Dann darf aktualisiert werden.
             bool newer = File.Exists(EigenbauDll) && Hash(EigenbauDll) != hash;
             return origOk ? new(TkState.Eigenbau, newer ? "Gemoddeter Treiber aktiv – eine neuere Version liegt bereit." : "Gemoddeter Treiber aktiv (neuester Stand, CAPI offiziell).", Level.Ok, newer)
@@ -135,7 +135,7 @@ public static class ToolkitGuard
         if (!official && !File.Exists(EigenbauDll)) throw new InvalidOperationException("Gemoddeter Treiber fehlt: " + EigenbauDll);
         // Erst pruefen und vollstaendig einlesen, dann SteamVR beenden
         var driver = official ? await OfficialDriver() : File.ReadAllBytes(EigenbauDll);
-        if (official && Load()?.OrigHash == null) Register();   // Sonys Version merken, solange der gemoddete Treiber noch da ist
+        if (official && Load()?.OrigHash == null && CanSwitch()) Register();   // Sonys Version merken, solange der gemoddete Treiber noch da ist
         await Swap(driver, CanSwitch);
         if (!official) Register();
         AppLog.Ok(official ? "Original-Treiber (PSVR2 Toolkit) eingesetzt." : "Gemoddeter Treiber eingesetzt.");
