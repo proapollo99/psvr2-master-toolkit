@@ -7,7 +7,9 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 DATEI = os.path.join(HIER, "einstellungen.json")
 MODI = ("haende", "controller")
 AUSSEHEN = ("quest3", "hell", "dunkel", "controller", "unsichtbar")   # Reihenfolge = Kennzahl im Feed (Treiber kennt dieselbe Liste)
-STANDARD = {"modus": "haende", "aussehen": "quest3", "geste": True}
+STANDARD = {"modus": "haende", "aussehen": "quest3", "geste": True, "armlaenge": 0.60, "kreuzen": False, "finger": "voll", "grenzen": False}
+FINGER = ("sicher", "voll")          # voll: jedes Gelenk (Standard seit 30.12.); sicher: Daumen/Zeige/3er-Gruppe als Schalter (fingersicher.py)
+ARM_MIN, ARM_MAX = 0.45, 0.90       # m Schulter -> Handgelenk
 
 def lade(pfad=DATEI):
     """-> gepruefte Einstellungen (unbekannte Schluessel/Werte werden verworfen, Fehler -> Standard)."""
@@ -19,13 +21,18 @@ def lade(pfad=DATEI):
     if not isinstance(d, dict): return e
     if d.get("modus") in MODI: e["modus"] = d["modus"]
     if d.get("aussehen") in AUSSEHEN: e["aussehen"] = d["aussehen"]
+    if d.get("finger") in FINGER: e["finger"] = d["finger"]
     if isinstance(d.get("geste"), bool): e["geste"] = d["geste"]
+    if isinstance(d.get("kreuzen"), bool): e["kreuzen"] = d["kreuzen"]
+    if isinstance(d.get("grenzen"), bool): e["grenzen"] = d["grenzen"]   # True: Neuerungen 30.12. (Handgelenk-Grenzen, Drehtempo, Folgesprung-Gleiten, Pinch-Kuppen)   # True: alte Seitenwahl, Haende duerfen ueberkreuzen
+    a = d.get("armlaenge")
+    if isinstance(a, (int, float)) and not isinstance(a, bool) and ARM_MIN <= a <= ARM_MAX: e["armlaenge"] = float(a)
     return e
 
 def speichere(e, pfad=DATEI):
     """Atomar schreiben (temporaere Datei + Ersetzen), damit der Dienst nie eine halbe Datei liest."""
     e = {k: e[k] for k in STANDARD}
-    assert e["modus"] in MODI and e["aussehen"] in AUSSEHEN and isinstance(e["geste"], bool)
+    assert e["modus"] in MODI and e["aussehen"] in AUSSEHEN and isinstance(e["geste"], bool) and ARM_MIN <= e["armlaenge"] <= ARM_MAX and isinstance(e["kreuzen"], bool) and isinstance(e["grenzen"], bool)
     tmp = pfad + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f: json.dump(e, f, indent=2)
     os.replace(tmp, pfad)
@@ -131,7 +138,9 @@ def griff_versatz(s):
 class Griff:
     """Controller wird bewegt und die Kamera sieht die Hand nicht -> Hand in Griffhaltung am Controller zeigen.
     An: > START_M Weg innerhalb 1 s; aus: RUHE_S lang weniger als RUHE_M bewegt (abgelegt)."""
-    START_M, RUHE_M, RUHE_S, KAMERA_S = 0.05, 0.01, 3.0, 0.15
+    START_M, RUHE_M, RUHE_S, KAMERA_S = 0.05, 0.002, 3.0, 0.15
+    # RUHE_M (Headset-Test 2026-12-23): ruhig gehalten bewegt sich der Controller je Sekunde mind. 3,7 mm, abgelegt 0,0 mm. Mit 1 cm
+    # galt ruhiges Halten als abgelegt -> Wechsel auf die wackelnde Kamerahand (Zittern 12 mm statt 0,3 mm je Bild)
     def __init__(self, s):
         from handposen import beuge, ref
         seite = ("left", "right")[s]; self.pm, self.qm = griff_versatz(s)
@@ -146,6 +155,38 @@ class Griff:
         if not self.an: self.an = max(np.linalg.norm(pc - w[1]) for w in self.weg) > self.START_M
         elif now - self.ruhe[0] > self.RUHE_S: self.an = False; self.weg = []
         return self.an and now - self.t_kamera > self.KAMERA_S
+
+class Gehalten:
+    """Controller-Test 2026-12-22: Hand steckte im Controller (freie Kamerahand, keine Kopplung, Griff nach 3 s Ruhe aus).
+    Gehalten = Controller bewegt (Griff an) oder in den letzten HALTE_S eine Taste/Touchflaeche beruehrt. Kameranaehe taugt nicht:
+    ruhige Hand neben abgelegtem Controller (Headset-Test 2026-12-12) sieht genauso aus."""
+    HALTE_S = 2.0
+    def __init__(self): self.t_touch = -1e9
+    def update(self, pc, beruehrt, griff_an, now):
+        if pc is None or not np.isfinite(pc).all(): self.t_touch = -1e9; return False
+        if beruehrt: self.t_touch = now
+        return griff_an or now - self.t_touch < self.HALTE_S
+
+class Vorrang:
+    """Wer bekommt in SteamVR die Handrolle? Nachtest 2026-12-19: eingeschaltete, weggelegte Controller behielten sie, das Spiel zeigte die
+    Haende am Ablageort, obwohl die Kamera beide Haende sah. -> True: Kamerahand (Controller liegt woanders), False: Controller.
+    An: Kamerahand AN_S lang weiter als FERN vom Controller. Aus: Hand wieder nah am Controller oder Controller ohne sichtbare Hand bewegt."""
+    FERN, NAH, AN_S, AUS_S, WEG_M = 0.35, 0.25, 0.5, 0.2, 0.10
+    def __init__(self): self.an, self.t_fern, self.t_nah, self.weg, self.t_hand = False, None, None, [], -1e9
+    def update(self, pc, hand, now):
+        """pc = Controllerposition oder None (aus/nicht verfolgt), hand = Position der frisch gesehenen Kamerahand oder None."""
+        if pc is None or not np.isfinite(pc).all(): self.__init__(); return False
+        pc = np.asarray(pc, float); self.weg = [w for w in self.weg if now - w[0] <= 1.0] + [(now, pc)]
+        if hand is not None:
+            self.t_hand = now; d = float(np.linalg.norm(np.asarray(hand) - pc))
+            self.t_fern = (self.t_fern or now) if d > self.FERN else None
+            self.t_nah = (self.t_nah or now) if d < self.NAH else None
+            if not self.an and self.t_fern is not None and now - self.t_fern >= self.AN_S: self.an = True
+            elif self.an and self.t_nah is not None and now - self.t_nah >= self.AUS_S: self.an = False
+        else:
+            if now - self.t_hand > 0.3: self.t_fern = self.t_nah = None
+            if self.an and now - self.t_hand > 0.3 and max(np.linalg.norm(pc - w[1]) for w in self.weg) > self.WEG_M: self.an = False
+        return self.an
 
 def verknuepfe(Rc, pc, kal, o):
     """Controller-Modus: Handpose = Controllerpose * gelernter Versatz; Finger aus der Kamera (o) oder zuletzt bekannt.

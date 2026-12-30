@@ -44,4 +44,6 @@ COPYRIGHT
 LIZENZEN
   PSVR2 Toolkit: MIT-Lizenz, BnuuySolutions und Mitwirkende (siehe Toolkit-Eigenbau\LICENSE-PSVR2Toolkit.txt).
   Nicht kommerziell weitergeben. .NET-Laufzeit: MIT-Lizenz, Microsoft (siehe App\dotnet\LICENSE.txt).
+  Handtracking: Das nachtrainierte Erkennungsnetz steht unter CC BY-NC-SA 4.0 (NICHT KOMMERZIELL), nicht unter MIT;
+  Herkunft (u. a. HOT3D) und Änderungen: HandTracking\LIZENZ-MODELLE.md. Basisnetze Apache 2.0, Python-Pakete mit eigener Lizenz.
   Sonys Treiber wird NICHT mitgeliefert – er stammt immer aus deiner eigenen PlayStation VR2 App.

@@ -74,6 +74,7 @@ def main():
         hp = vs.getDeviceToAbsoluteTrackingPose(openvr.TrackingUniverseRawAndUncalibrated, 0, 1)[0]; M0 = dienst.m34(hp.mDeviceToAbsoluteTracking.m)
         out = [synth("left", M0[:, :3], M0[:, 3]), synth("right", M0[:, :3], M0[:, 3])]; feed = Feed(out)
         try:
+            time.sleep(1.0)   # Treiber meldet sie erst bei laufendem Feed an
             sense, haende = geraete(vs)
             if len(haende) != 2: m(f"Kamerahaende nicht gefunden ({haende}) - Treiber aktiv?", False); return 1
             print("\nTeil A: Sense-Controller AUS (Kamerahaende, Pose, Skelett)")

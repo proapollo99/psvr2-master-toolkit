@@ -47,10 +47,13 @@ class FakeCam:
     def acquireVideoStreamingService(self, hmd): self.anforderungen += 1; FakeCam.letzte = self; return self.anforderungen
     def releaseVideoStreamingService(self, h): pass
     def getVideoStreamFrameBuffer(self, h, typ, buf, size):
+        if buf is not None: return self.kopf()                 # Bild holen: gleiche Nummer wie eben abgefragt
         time.sleep(0.028)
         if self.vr.abgesetzt() or (FakeCam.stall_nach is not None and self.seq >= FakeCam.stall_nach and self.anforderungen == 1):
             if self.seq % 2: raise RuntimeError("VRTrackedCameraError_NoFrameAvailable (Test)")
         else: self.seq += 1
+        return self.kopf()
+    def kopf(self):
         qpc = ctypes.c_int64(); ctypes.windll.kernel32.QueryPerformanceCounter(ctypes.byref(qpc))
         f = ctypes.c_int64(); ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(f))
         exp = int(qpc.value - 0.02 * f.value)
@@ -59,7 +62,7 @@ class FakeCam:
 class FakeAuge:
     """Liefert verrauschte Projektionen der synthetischen Haende (Szene: ruhig, dann Pinch, dann linke Geste)."""
     rng = np.random.default_rng(3); t0 = None; modus = "ruhig"
-    def __init__(self, E, h): self.e = FakeAuge.nr % 2; FakeAuge.nr += 1     # festes Auge (umschalten war bei parallelen Threads vertauscht)
+    def __init__(self, E, h): self.e = FakeAuge.nr % (4 if geom.LOCH else 2); FakeAuge.nr += 1     # festes Auge (umschalten war bei parallelen Threads vertauscht)
     nr = 0
     def run(self, img, ts):
         e = self.e
@@ -71,7 +74,9 @@ class FakeAuge:
                 L = A.beuge("left", [(0.3, 0.3, 0.2), (0, 0, 0), (0, 0, 0), (0, 0, 0), (0.6, 0.7, 0.4)]); L[4] = L[20] + (L[4] - L[20]) * 0.15
                 W = (L - L[0]) @ Rw.T + pw
             Ph = W - np.array([0, 1.6, 0])
-            out.append((lab, A.projiziere(e, Ph) + FakeAuge.rng.normal(0, 0.5, (21, 2))))
+            px = (geom.projiziere if geom.LOCH else A.projiziere)(e, Ph)
+            if geom.LOCH and not ((px > 0) & (px < 640)).all(): continue          # 640er Kamera sieht die Hand nicht
+            out.append((lab, px + FakeAuge.rng.normal(0, 0.5, (21, 2))))
         if FakeAuge.ausfall and FakeAuge.rng.random() < 0.5: raise RuntimeError("MediaPipe-Ausfall (Test)")
         return out
 FakeAuge.ausfall = False; FakeAuge.leer = False
@@ -92,7 +97,7 @@ def lies_feed():
     return dict(magic=magic, ver=ver, seq=seq, flags=flags, ts=ts, hands=hands, mm=mm)
 
 def lauf(sekunden, modus, aussehen="quest3", ctrl=True, ausfall=False, geste=False, stall=None, ab=None, extra=()):
-    vr = FakeVR(ctrl); ov = dienst.openvr
+    vr = FakeVR(ctrl); ov = dienst.openvr; FakeAuge.nr = 0
     fake = types.SimpleNamespace(**{k: getattr(ov, k) for k in dir(ov) if k.startswith(("k_", "Tracked", "Prop_", "VRApplication", "TrackingUniverse"))})
     fake.init = lambda *a: vr; fake.shutdown = lambda: None; fake.VRTrackedCamera = lambda: FakeCam(vr); fake.HmdMatrix34_t = ov.HmdMatrix34_t
     FakeVR.ab = ab; FakeCam.stall_nach = stall; dienst.openvr = fake; dienst.Auge = FakeAuge; FakeAuge.ausfall = ausfall; FakeAuge.modus = "geste" if geste else "ruhig"
@@ -108,7 +113,7 @@ def lauf(sekunden, modus, aussehen="quest3", ctrl=True, ausfall=False, geste=Fal
             except Exception: pass
     th = threading.Thread(target=beobachte); th.start()
     lauf.ordner = d
-    try: dienst.main([str(sekunden), "--modus", modus, "--aussehen", aussehen, "--feed", TEST_FEED, *extra])
+    try: dienst.main([str(sekunden), "--modus", modus, "--aussehen", aussehen, "--feed", TEST_FEED, "--erkennung", "mediapipe", *extra, *(() if "--kamera4" in extra else ("--bc4",))])   # nie die echten Headset-Kameras
     finally: dienst.openvr = ov
     th.join(); return letzte.get("f"), steuerung.lade()
 
@@ -195,4 +200,35 @@ if __name__ == "__main__":
     assert "STOP" not in dateien and any(x.startswith("mitschnitt_") and x.endswith(".pkl") for x in dateien), dateien
     assert len(teile) >= 2 and all(cv2.VideoCapture(os.path.join(lauf.ordner, x)).read()[0] for x in teile), teile
     print("OK STOP-Datei: sauber beendet nach", round(dauer, 1), "s, Mitschnitt gesichert, Video in", len(teile), "lesbaren Teilstuecken")
+    # --kamera4: 640er Lochkamera-Bilder aus dem Vier-Kamera-Treiber (nachgebildet); ohne Treiber Rueckfall auf den SteamVR-Kamerastrom
+    class FakeK4:
+        fehlt = False
+        def __init__(self):
+            if FakeK4.fehlt: raise RuntimeError("Treiber mit Vier-Kamera-Zugriff laeuft nicht (Test)")
+            self.n = 0; self.t = 0.0; FakeK4.offen = True
+        def neuestes(self):
+            if time.perf_counter() - self.t < 0.017: return None
+            self.t = time.perf_counter(); self.n += 1
+            return types.SimpleNamespace(nummer=self.n, zeit=self.t - 0.02, bilder=np.zeros((4, 640, 640), np.uint8))
+        def close(self): FakeK4.offen = False
+    sys.modules["kamera4"] = types.SimpleNamespace(Kamera4=FakeK4, SEITE=640)
+    try:
+        f, _ = lauf(4, "haende", "dunkel", ctrl=False, extra=["--kamera4"])
+        assert geom.LOCH and len(geom.T) == 4 and not FakeK4.offen, "Lochkamera aktiv, Treiber-Zugriff wieder geschlossen"
+        fehler = [float(np.linalg.norm(h["pos"] - A.hand_wahr(k, 3.0)[2])) for k, h in enumerate(f["hands"])]
+        assert all(h["valid"] == 1 for h in f["hands"]) and max(fehler) < 0.02, (fehler, [h["valid"] for h in f["hands"]])
+        print("OK --kamera4: beide Haende ueber die 640er Kameras (Fehler mm):", [round(x * 1000, 1) for x in fehler])
+        geom.LOCH = None; FakeK4.fehlt = True
+        f, _ = lauf(3, "haende", ctrl=False, extra=["--kamera4"])
+        assert geom.LOCH is None and len(geom.T) == 2 and all(h["valid"] == 1 for h in f["hands"]), "Rueckfall auf BC4"
+        print("OK --kamera4 ohne Vier-Kamera-Treiber: Rueckfall auf den SteamVR-Kamerastrom")
+        assert dienst.argumente([]).kamera4 and not dienst.argumente(["--bc4"]).kamera4; print("OK Standard: vier Kameras, --bc4 schaltet zurueck")
+    finally: geom.LOCH = None; sys.modules.pop("kamera4", None)
+    import json; d = tempfile.mkdtemp(); pf = os.path.join(d, "a.json")
+    for wert, soll in ((0.7, 0.7), (2.0, 0.60), (True, 0.60), ("0.7", 0.60), (0.45, 0.45)):
+        open(pf, "w").write(json.dumps({"armlaenge": wert})); assert steuerung.lade(pf)["armlaenge"] == soll, (wert, steuerung.lade(pf))
+    print("OK armlaenge: nur 0,45-0,90 m, sonst Standard 0,60")
+    for wert, soll in ((True, True), (1, False), ("ja", False)):
+        open(pf, "w").write(json.dumps({"kreuzen": wert})); assert steuerung.lade(pf)["kreuzen"] is soll, wert
+    print("OK kreuzen: nur true/false, Standard aus")
     print("ALLE DIENST-TESTS BESTANDEN")

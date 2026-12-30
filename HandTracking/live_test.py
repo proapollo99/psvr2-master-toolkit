@@ -56,7 +56,7 @@ def main():
         sp = subprocess.Popen([PY, "vr_spiegel.py", "400", "15", os.path.join(AUF, f"live_{stempel}_vr.mp4")], cwd=HIER, stdout=log, stderr=subprocess.STDOUT)
         with open(os.path.join(AUF, f"live_{stempel}.csv"), "w", newline="") as fh:
             w = csv.writer(fh); w.writerow(["schritt", "uhrzeit", "qpc_s"])
-            sage("Hallo Uli. Die Aufnahme läuft, nur Kamera und VR-Bild. Wir fangen an.")
+            sage("Hallo. Die Aufnahme läuft, nur Kamera und VR-Bild. Wir fangen an.")
             for name, text, s in SCHRITTE:
                 sage(text); w.writerow([name, datetime.now().isoformat(), f"{time.perf_counter():.3f}"]); fh.flush(); print(name, datetime.now().time(), flush=True); warte(vs, s)
             w.writerow(["Ende", datetime.now().isoformat(), f"{time.perf_counter():.3f}"])

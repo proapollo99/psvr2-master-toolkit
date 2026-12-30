@@ -1,5 +1,9 @@
 {
   "modus": "haende",
   "aussehen": "quest3",
-  "geste": true
+  "geste": true,
+  "armlaenge": 0.6,
+  "kreuzen": false,
+  "finger": "voll",
+  "grenzen": false
 }

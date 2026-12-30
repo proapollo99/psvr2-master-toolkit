@@ -2,6 +2,13 @@
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
 
+## [2.15.0] – 2026-12-30
+### Hinzugefügt
+- Experimentell → Hand & Finger: das Handtracking starten und beenden, zwischen Normal (alle Finger einzeln) und Safe (einfachere Griffe) umschalten. Python und alle Pakete liegen im Installationspaket, die App richtet sie selbst ein und repariert sie.
+- Nachtrainiertes Erkennungsnetz im Installationspaket (CC BY-NC-SA 4.0, **nicht kommerziell**, siehe HandTracking/LIZENZ-MODELLE.md).
+
+Mit vier Kameras läuft das Handtracking nur mit eigener Kamera-Einmessung; ohne sie mit den zwei Kameras von SteamVR.
+
 ## [2.14.2] – 2026-12-31
 ### Behoben
 - Original-Treiber: Prüfsumme wird bei jedem Einsetzen geprüft, nicht nur beim Download.

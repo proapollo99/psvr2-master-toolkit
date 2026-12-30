@@ -1,6 +1,8 @@
 ﻿# Baut die All-in-One-Installationsdatei „PSVR2-Master-Toolkit-Installation.exe“ (eine einzige Datei).
 # Inhalt: App + .NET-Laufzeit (vom eigenen PC, kein Download), Eigenbau-Treiber, offizielle Toolkit-Dateien,
 # Toolkit-Einrichtungsprogramm, Foveated-Modul, Installations-/Deinstallationsskripte mit Anleitung.
+# -HandTracking <Ordner>: Handtracking und eigene Python-Umgebung beilegen (nachtrainiertes Netz: nicht kommerziell)
+param([string]$HandTracking = '', [string]$Python = (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313'))
 $ErrorActionPreference = 'Stop'
 $Proj = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $Inst = Join-Path $Proj 'Installer'
@@ -72,6 +74,27 @@ foreach ($f in 'bin\openvr_api.dll', 'bin\psvr2_foveated_xr.dll', 'src\psvr2_fov
     Copy-Item (Join-Path $Proj "FoveatedModul\$f") $fv
 }
 
+if ($HandTracking) {
+    Say 'Handtracking und Python beilegen (Pakete werden beim Bauen geladen, dafuer ist Netz noetig)'
+    if (-not (Test-Path (Join-Path $HandTracking 'handtracking.ps1'))) { throw "Kein Handtracking-Ordner: $HandTracking" }
+    if (-not (Test-Path (Join-Path $Python 'python.exe'))) { throw "Python 3.13 nicht gefunden: $Python" }
+    $h = Join-Path $P 'HandTracking'
+    # Nie ausliefern: Aufnahmen, Kamera-Einmessung, Arbeitsnotizen, Sprachausgabe (piper ist GPL; die App braucht sie nicht)
+    robocopy $HandTracking $h /E /XD .venv aufnahmen __pycache__ .git stimmen /XF *.pyc kamera4_T.json LIESMICH.md UEBERGABE.md *_lauf7.onnx test_* /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw 'Handtracking-Dateien nicht kopiert' }
+    robocopy $Python (Join-Path $h 'python') /E /XD (Join-Path $Python 'Lib\site-packages') (Join-Path $Python 'Doc') (Join-Path $Python 'Scripts') __pycache__ /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw 'Python nicht kopiert' }
+    # Visual-C++-Laufzeit neben python.exe (app-lokal erlaubt): der Ziel-PC braucht dann kein Redistributable
+    foreach ($f in 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'vcomp140.dll', 'concrt140.dll') {
+        $dll = Join-Path $env:WINDIR "System32\$f"
+        if (-not (Test-Path $dll)) { throw "Visual-C++-Laufzeit fehlt auf dem Bau-PC: $f" }
+        Copy-Item $dll (Join-Path $h 'python') -Force
+    }
+    $req = Join-Path $h "requirements.txt"; (Get-Content $req) -notmatch "^piper-tts" | Set-Content $req -Encoding ASCII
+    & (Join-Path $Python 'python.exe') -m pip install --disable-pip-version-check --only-binary=:all: --target (Join-Path $h 'site-packages') -r $req | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Python-Pakete nicht geladen (Netz vorhanden?). Kein Paket erzeugt.' }
+}
+
 Say 'payload.zip packen'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = Join-Path $Stage 'payload.zip'
@@ -81,8 +104,10 @@ Copy-Item (Join-Path $Proj 'LICENSE') (Join-Path $Stage 'LICENSE.txt')
 "{0:N0} MB gepackt" -f ((Get-Item $zip).Length / 1MB) | Out-Host
 
 Say 'Einzelne Installationsdatei erzeugen (IExpress)'
-$target = Join-Path $Out 'PSVR2-Master-Toolkit-Installation.exe'
+$name = 'PSVR2-Master-Toolkit-Installation'
+$target = Join-Path $Out "$name.exe"
 $files = 'Installieren.cmd', 'Installieren.ps1', 'Deinstallieren.ps1', 'Deinstallieren.cmd', 'LIESMICH.txt', 'LICENSE.txt', 'payload.zip'
+if ($HandTracking) { Copy-Item (Join-Path $Inst 'HandTracking-Einrichten.ps1') $Stage; $files += 'HandTracking-Einrichten.ps1' }
 $sed = @"
 [Version]
 Class=IEXPRESS
@@ -120,7 +145,7 @@ if (Test-Path $target) { Remove-Item $target -Force }
 for ($i = 0; $i -lt 600 -and -not (Test-Path $target); $i++) { Start-Sleep 1 }
 Start-Sleep 2
 # Zusaetzlich als ZIP (falls ein Virenscanner IExpress-Dateien blockiert)
-$zipOut = Join-Path $Out 'PSVR2-Master-Toolkit-Installation.zip'
+$zipOut = Join-Path $Out "$name.zip"
 if (Test-Path $zipOut) { Remove-Item $zipOut -Force }
 $z = [System.IO.Compression.ZipFile]::Open($zipOut, 'Create')
 foreach ($f in $files) { [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, (Join-Path $Stage $f), $f, [System.IO.Compression.CompressionLevel]::NoCompression) }

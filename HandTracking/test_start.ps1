@@ -29,7 +29,7 @@ if (Get-Process vrserver -ErrorAction SilentlyContinue) { throw 'SteamVR laesst 
 $vorher = if (Test-Path $LOG) { (Get-Content $LOG).Count } else { 0 }; Start-Process 'steam://rungameid/250820'
 $t = 0; do { Start-Sleep 1; $t++; $neu = if (Test-Path $LOG) { @(Get-Content $LOG) } else { @() }
   if ($neu.Count -lt $vorher) { $vorher = 0 }                     # Log neu angelegt
-  $ok = [bool]($neu | Select-Object -Skip $vorher | Select-String -Pattern 'PSVR2HAND_RIGHT aktiviert' -Quiet) } until ($ok -or $t -ge 60)
+  $ok = [bool]($neu | Select-Object -Skip $vorher | Select-String -Pattern 'psvr2hands: Treiber bereit' -Quiet) } until ($ok -or $t -ge 60)
 if (-not $ok) { throw 'Treiber nach 60 s nicht geladen (vrserver.txt pruefen).' }
 Write-Host "SteamVR laeuft, Treiber geladen ($t s)."
 

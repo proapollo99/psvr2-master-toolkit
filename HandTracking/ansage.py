@@ -1,6 +1,6 @@
 """Sprachansage (Piper, deutsche Stimme) direkt auf den Kopfhoerer der PS VR2.
 
-Grund: Windows-Standardausgabe ist hier der DJ-Controller (DDJ-FLX10) - die alte Ansage (SoundPlayer) lief dorthin, im Headset war
+Grund: Windows-Standardausgabe kann ein anderes Audiogerät sein - die alte Ansage (SoundPlayer) lief dorthin, im Headset war
 nichts zu hoeren (Befund 2026-12-13). Jetzt: Ausgabegeraet "PS VR2" gezielt; fehlt es, Windows-Standard.
 
   python ansage.py "Text"          Ansage
@@ -11,8 +11,10 @@ import io, os, sys, wave, warnings
 import numpy as np
 
 HIER = os.path.dirname(os.path.abspath(__file__))
-STIMME = os.path.join(HIER, "stimmen", "de_DE-thorsten-medium.onnx")
-ZIEL = os.environ.get("ANSAGE_GERAET", "")   # leer = Windows-Standard (bei Uli: DDJ-FLX10-Lautsprecher, Wunsch 2026-12-13); z.B. "PS VR2" fuers Headset
+# Frauenstimme (Wunsch 2026-12-23), Datensatz CC0 laut rhasspy/piper-voices MODEL_CARD; Rueckfall: ANSAGE_STIMME=de_DE-thorsten-medium
+STIMME = os.path.join(HIER, "stimmen", os.environ.get("ANSAGE_STIMME", "de_DE-kerstin-medium") + ".onnx")
+if not os.path.exists(STIMME): STIMME = os.path.join(HIER, "stimmen", "de_DE-thorsten-medium.onnx")
+ZIEL = os.environ.get("ANSAGE_GERAET", "")   # leer = Windows-Standard ; z.B. "PS VR2" fuers Headset
 
 
 def sprich_zu_pcm(text):
