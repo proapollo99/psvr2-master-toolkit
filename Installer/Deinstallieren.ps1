@@ -95,6 +95,16 @@ if ($all.Count -gt 0) {
     } catch { Warn "Laserstrahl-Einstellung nicht zurueckgesetzt: $($_.Exception.Message)" }
 } else { Warn 'Keine Installationssicherung gefunden – Treiberdateien bleiben, wie sie sind.' }
 
+$hs = Join-Path $Root 'HandTracking-Einrichten.ps1'
+if (Test-Path -LiteralPath $hs) {
+    try {
+        $sp = if ($NoSteamVRCheck) { '' } else { (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath }
+        if (-not $sp -and -not $NoSteamVRCheck) { $sp = 'C:\Program Files (x86)\Steam' }
+        & $hs -Target (Join-Path $Root 'HandTracking') -SteamPath $sp -Remove
+        Remove-Item -LiteralPath $hs -Force
+        Ok 'Handtracking entfernt, Treiber abgemeldet.'
+    } catch { $forceKeep = $true; Warn "Handtracking nicht vollstaendig entfernt: $($_.Exception.Message)" }
+}
 Get-Process PSVR2-Master-Toolkit, PSVR2-Tools -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Root*" } | Stop-Process -Force -ErrorAction SilentlyContinue
 $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'PSVR2 Master Toolkit.lnk'
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'PSVR2 Master Toolkit'

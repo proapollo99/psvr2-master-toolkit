@@ -51,7 +51,7 @@ Die App hat zwei Ansichten, umschaltbar unten im Menü: **Standard** zeigt das N
 | | **Controller-Test** | Verbindungs- und Tracking-Abbrüche finden |
 | | **Messung & Optimal** | Frame-Zeiten messen, Hz und Auflösung anpassen |
 | Experimentell | **Mixed Reality** | Kamerabild an gewählten Stellen ins Spiel einblenden (nur OpenXR, graues Bild) |
-| | **Hand & Finger** | Platzhalter, noch nicht eingebaut |
+| | **Hand & Finger** | Handtracking mit den Headset-Kameras (experimentell): Starten/Beenden, Normal (alle Finger) oder Safe (einfachere Griffe) |
 | Verwalten | **Sicherungen** | Sicherung vor jeder Änderung, wiederherstellbar |
 | | **Protokoll** | Was die App in dieser Sitzung getan hat |
 
@@ -175,4 +175,7 @@ Enthaltene bzw. genutzte Fremdbestandteile mit eigener Lizenz:
 - **PSVR2 Toolkit** (BnuuySolutions und Mitwirkende) – MIT-Lizenz; Quelle mit unseren Änderungen in `Toolkit-Eigenbau/Treiber-Quelle/`, Lizenztext dort.
 - **AMD FidelityFX FSR 1.0 (EASU)**, angepasst in `mr-demo/core/camera.h` – MIT-Lizenz, siehe [mr-demo/DRITTANBIETER.md](mr-demo/DRITTANBIETER.md).
 - **.NET-Laufzeit** (Microsoft) – MIT-Lizenz; wird nur vom Installer mitgeliefert.
+- **Handerkennungs-Netz (nachtrainiert)** – **CC BY-NC-SA 4.0, nicht kommerziell**; nur im Installationspaket. Herkunft, Änderungen und HOT3D-Namensnennung: [HandTracking/LIZENZ-MODELLE.md](HandTracking/LIZENZ-MODELLE.md). Die MIT-Lizenz gilt dafür nicht.
+- **Basisnetze** (OpenCV Zoo, MediaPipe) – Apache 2.0. **Handmodelle**: WebXR-Hand (MIT, © 2019 Amazon), Godot-XR-Hand (CC0).
+- **Python und Python-Pakete** – jeweils eigene Lizenz, liegt im Paket bei.
 - Sonys Treiber wird **nicht** mitgeliefert – er stammt immer aus der eigenen PlayStation VR2 App.

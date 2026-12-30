@@ -100,5 +100,27 @@ def test_kopplung_robust():
         k.abweichung(I, pc, {"pos": pc + pm}, now); assert not k.ruhe_pruefen(pc, now)
     assert k.bereit
 
+def test_vorrang():
+    """Nachtest 2026-12-19: abgelegte, eingeschaltete Controller duerfen den Kamerahaenden die Handrolle nicht wegnehmen."""
+    v = steuerung.Vorrang(); hand = np.array([0, 1.2, -0.4]); liegt = np.array([0.5, 0.4, -0.9])
+    assert not v.update(None, hand, 0.0)                                     # kein Controller: nichts zu tun
+    for i in range(30): an = v.update(hand + [0.05, 0, 0.14], hand, i * 0.03)
+    assert not an                                                            # in der Hand gehalten: Controller behaelt die Rolle
+    for i in range(30, 60): an = v.update(liegt, hand, i * 0.03)
+    assert an                                                                # weggelegt: Kamerahand
+    for i in range(60, 90): an = v.update(liegt, None, i * 0.03)
+    assert an                                                                # Hand kurz nicht zu sehen, Controller liegt: bleibt
+    for i in range(90, 130): an = v.update(liegt + [0, 0.01 * (i - 90), 0], None, i * 0.03)
+    assert not an                                                            # aufgenommen, ohne dass die Kamera die Hand sieht: Controller
+
+def test_gehalten():
+    """Controller-Test 2026-12-22: gehaltener, ruhiger Controller -> Griffhand; abgelegter ohne Beruehrung -> keine."""
+    g = steuerung.Gehalten(); c = np.array([0.1, 1.1, -0.4])
+    assert not g.update(None, True, True, 0.0) and not g.update(c, False, False, 0.1)       # kein Controller / liegt
+    assert g.update(c, True, False, 1.0) and g.update(c, False, False, 2.9)                 # Daumen auf Stick/Taste, kurz abgehoben: bleibt
+    assert not g.update(c, False, False, 3.1)                                                # 2 s nichts beruehrt, ruhig: abgelegt
+    assert g.update(c, False, True, 3.2)                                                     # bewegt: gehalten
+    assert not g.update(np.array([np.nan, 0, 0]), True, True, 3.3)
+
 if __name__ == "__main__":
-    for f in (test_geste, test_kalib, test_griff, test_einstellungen, test_kopplung_robust): f(); print("OK", f.__name__)
+    for f in (test_geste, test_kalib, test_griff, test_einstellungen, test_kopplung_robust, test_vorrang, test_gehalten): f(); print("OK", f.__name__)

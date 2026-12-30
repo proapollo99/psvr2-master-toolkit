@@ -2,6 +2,12 @@
 import json, os, numpy as np
 cal = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "kalibrierung.json")))
 T = None
+LOCH = None      # (f, cx, cy, Bildgroesse): 640er Lochkamera-Bilder der vier Kameras (kamera4.py), sonst Fischauge (BC4)
+
+def lochkamera(pfad=os.path.join(os.path.dirname(os.path.abspath(__file__)), "kamera4_T.json")):
+    """Auf die vier entzerrten 640er Kameras umschalten: T aus kamera4_einmessen.py (Kamera 0..3, Kopfraum wie bisher)."""
+    global T, LOCH
+    k = json.load(open(pfad))["T"]; T = [np.array(k[str(c)]) for c in range(4)]; LOCH = (349.0, 320.0, 320.0, 640)
 
 def rotm(ax, ang):
     x, y, z = ax; s, c = np.sin(ang), np.cos(ang); t = 1 - c
@@ -56,7 +62,11 @@ def rays_genau(cam, px, flip_cx):
     return undistort(np.array(c["p"]), xt, yt)
 
 def rays(cam, px, flip_cx):
-    px = np.asarray(px, float); tab = _tabelle(cam, flip_cx); n = len(tab)
+    px = np.asarray(px, float)
+    if LOCH:
+        f, cx, cy, _ = LOCH; d = np.stack([(px[:, 0] - cx) / f, -(px[:, 1] - cy) / f, -np.ones(len(px))], 1)
+        d /= np.linalg.norm(d, axis=1, keepdims=True); return (T[cam][:, :3] @ d.T).T, T[cam][:, 3], np.zeros(len(px))
+    tab = _tabelle(cam, flip_cx); n = len(tab)
     u = (px + 64) / TAB_N; innen = np.isfinite(u).all(1) & (u >= 0).all(1) & (u < n - 1).all(1)
     i = np.where(innen[:, None], u, 0).astype(int); f = np.where(innen[:, None], u - i, 0); fx, fy = f[:, :1], f[:, 1:]
     ix, iy = i[:, 0], i[:, 1]; ecken = np.stack([tab[iy, ix], tab[iy, ix + 1], tab[iy + 1, ix], tab[iy + 1, ix + 1]])
@@ -67,6 +77,14 @@ def rays(cam, px, flip_cx):
     d = np.stack([x, -y, -np.ones_like(x)], 1)          # OpenVR: y nach oben, -z nach vorn
     d /= np.linalg.norm(d, axis=1, keepdims=True)
     return (T[cam][:, :3] @ d.T).T, T[cam][:, 3], res
+
+def projiziere(cam, P):
+    """Kopfraum (n,3) -> Fischaugen-Pixel (n,2) dieses Auges (Gegenstueck zu rays)."""
+    if LOCH:
+        f, cx, cy, _ = LOCH; X = (np.asarray(P) - T[cam][:, 3]) @ T[cam][:, :3]
+        with np.errstate(divide="ignore", invalid="ignore"): return np.stack([cx + f * X[:, 0] / -X[:, 2], cy + f * X[:, 1] / X[:, 2]], 1)
+    c = cal[str(cam)]; X = (np.asarray(P) - T[cam][:, 3]) @ T[cam][:, :3]
+    x, y = distort(np.array(c["p"]), X[:, 0] / -X[:, 2], X[:, 1] / X[:, 2]); return np.stack([x * c["fx"] + c["cx"], y * c["fy"] + c["cy"]], 1)
 
 def tri(o0, d0, o1, d1):
     """Naechste Punkte je Strahlenpaar (Einheitsrichtungen), alle Punkte auf einmal."""

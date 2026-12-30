@@ -40,7 +40,10 @@ bool finite3(const float *v, int n) { for (int i = 0; i < n; ++i) if (!std::isfi
 // geglaetteter Geschwindigkeit; die angezeigte Lage folgt der Vorhersage weich (Zeitkonstante TAU_S) und laeuft mit der Geschwindigkeit
 // mit -> keine Treppen bei 30 Hz Kamera, kaum Verzoegerung. In Bildluecken (Bewegungsunschaerfe) gleitet die Hand hoechstens VORAUS_MAX_S weiter.
 constexpr double VORAUS_MAX_S = 0.12;
-constexpr double TAU_S = 0.025;
+constexpr double TAU_S = 0.040;            // Nachtest 2026-12-19 (Mitschnitt nachgerechnet): 25 -> 40 ms = 20-40 % weniger Ruckeln bei gleichem Lagefehler
+constexpr double ANGEMELDET_S = 3.0;        // so lange nach dem letzten Feed-Bild bleiben die Haende in SteamVR angemeldet
+constexpr double NEU_S = 0.25;               // Trennzeit beim Wechsel der Handrolle
+constexpr double SPRUNG_V = 5.0, SPRUNG_M = 0.08;   // schneller und weiter = Versetzen (Wiedereintritt, Seitentausch), keine Bewegung
 constexpr double SKEL_TAU_S = 0.030;      // Nachfuehrzeit der Fingerknochen (Skelett) je Frame
 constexpr double HALTE_S = 0.4;           // so lange bleibt die letzte Lage sichtbar (Rand: kurz verloren -> nicht verschwinden)
 bool normalize(Quat &q);
@@ -169,6 +172,17 @@ class HandDevice : public ITrackedDeviceServerDriver {
     VRProperties()->SetStringProperty(c, Prop_ControllerType_String, "knuckles");
     VRProperties()->SetStringProperty(c, Prop_InputProfilePath_String, "{indexcontroller}/input/index_controller_profile.json");
     VRProperties()->SetInt32Property(c, Prop_ControllerRoleHint_Int32, m_side == 0 ? TrackedControllerRole_LeftHand : TrackedControllerRole_RightHand);
+    // Eigene Hand-Statussymbole statt der Index-Controller-Symbole (Test 2026-12-23: "die 2 Cs ... verstehe ich nicht"); icons_zeichnen.py
+    {
+      const std::string h = std::string("{psvr2hands}/icons/hand_") + (m_side == 0 ? "left" : "right") + "_";
+      const std::pair<ETrackedDeviceProperty, const char *> icons[] = {
+          {Prop_NamedIconPathDeviceOff_String, "off@2x.png"}, {Prop_NamedIconPathDeviceSearching_String, "searching@2x.png"},
+          {Prop_NamedIconPathDeviceSearchingAlert_String, "searching_alert@2x.png"}, {Prop_NamedIconPathDeviceReady_String, "ready@2x.png"},
+          {Prop_NamedIconPathDeviceReadyAlert_String, "ready_alert@2x.png"}, {Prop_NamedIconPathDeviceNotReady_String, "notready@2x.png"},
+          {Prop_NamedIconPathDeviceStandby_String, "standby@2x.png"}, {Prop_NamedIconPathDeviceStandbyAlert_String, "standby_alert@2x.png"},
+          {Prop_NamedIconPathDeviceAlertLow_String, "alert_low@2x.png"}};
+      for (const auto &i : icons) VRProperties()->SetStringProperty(c, i.first, (h + i.second).c_str());
+    }
     // Echte Controller (PS VR2 Sense: Prioritaet 0) haben immer Vorrang: sind sie eingeschaltet, behalten SIE die Handrolle
     // (Menue, Tasten, Spiele). Die Kamerahaende uebernehmen die Rolle nur, wenn kein echter Controller dieser Seite verbunden ist.
     // (Test 2026-12-13: Prioritaet 1000 nahm den Sense-Controllern die Rollen -> kein Menue, keine Tasten.)
@@ -193,11 +207,33 @@ class HandDevice : public ITrackedDeviceServerDriver {
   DriverPose_t GetPose() override { return m_pose; }
 
   uint32_t Id() const { return m_id; }
+  // Stand-by von SteamVR: "Suche"/"nicht bereit" zeigen dann den grauen Mittelfinger statt des farbigen (Test 2026-12-23); nur Symbole, kein Verhalten
+  void Ruhe(bool an) {
+    if (m_id == k_unTrackedDeviceIndexInvalid) return;
+    PropertyContainerHandle_t c = VRProperties()->TrackedDeviceToPropertyContainer(m_id);
+    const std::string h = std::string("{psvr2hands}/icons/hand_") + (m_side == 0 ? "left" : "right") + "_";
+    VRProperties()->SetStringProperty(c, Prop_NamedIconPathDeviceSearching_String, (h + (an ? "standby@2x.png" : "searching@2x.png")).c_str());
+    VRProperties()->SetStringProperty(c, Prop_NamedIconPathDeviceSearchingAlert_String, (h + (an ? "standby_alert@2x.png" : "searching_alert@2x.png")).c_str());
+    VRProperties()->SetStringProperty(c, Prop_NamedIconPathDeviceNotReady_String, (h + (an ? "standby@2x.png" : "notready@2x.png")).c_str());
+  }
   void SetOther(uint32_t id) { m_otherId = id; }
+
+  // Handtracking laeuft nicht (mehr): Haende in SteamVR als nicht verbunden melden, damit Spiele nur die echten Controller sehen.
+  void Abmelden() {
+    if (m_id == k_unTrackedDeviceIndexInvalid || !m_verbunden) return;
+    releaseInput(); m_cur.ok = m_prev.ok = false; m_ctrlT = m_gemeldetT = m_dispT = -1.0; m_vel = m_vf = m_wf = {0, 0, 0};
+    if (m_vorrang) { m_vorrang = false; VRProperties()->SetInt32Property(m_container, Prop_ControllerHandSelectionPriority_Int32, -100); }
+    DriverPose_t p = m_pose; p.deviceIsConnected = false; p.poseIsValid = false; p.result = TrackingResult_Uninitialized;
+    for (int k = 0; k < 3; ++k) p.vecVelocity[k] = 0.0;
+    m_pose = p; m_verbunden = false;
+    VRServerDriverHost()->TrackedDevicePoseUpdated(m_id, p, sizeof(DriverPose_t));
+    logf_("psvr2hands: %s abgemeldet (Handtracking laeuft nicht)", m_serial.c_str());
+  }
 
   // poses = Raw-Posen aller Geraete (k_unMaxTrackedDeviceCount Eintraege) zum jetzigen Zeitpunkt.
   void Update(const HandFeed *feed, bool feedOk, const TrackedDevicePose_t *poses) {
     if (m_id == k_unTrackedDeviceIndexInvalid) return;
+    if (!m_verbunden) { m_verbunden = true; logf_("psvr2hands: %s angemeldet", m_serial.c_str()); }
     const TrackedDevicePose_t *hmd = &poses[k_unTrackedDeviceIndex_Hmd];
     DriverPose_t p; std::memset(&p, 0, sizeof p);
     p.qWorldFromDriverRotation = {1, 0, 0, 0}; p.qDriverFromHeadRotation = {1, 0, 0, 0};
@@ -236,6 +272,12 @@ class HandDevice : public ITrackedDeviceServerDriver {
         }
       }
       if (!ctrl && feed->version >= 3 && !((feed->flags & 1u) && (h.hflags & 0x100u))) m_ctrlT = -1.0;   // Dienst meldet: kein Controller-Modus
+      // Handrolle: liegt der echte Controller woanders (Dienst: hflags Bit 9), bekommt die Kamerahand Vorrang, sonst der Controller.
+      { const bool vr = feed->version >= 3 && frisch && h.valid == 1 && (h.hflags & 0x200u) != 0;
+        if (vr != m_vorrang) {
+          m_vorrang = vr; VRProperties()->SetInt32Property(m_container, Prop_ControllerHandSelectionPriority_Int32, vr ? 1000 : -100);
+          m_neuBis = now + NEU_S;   // SteamVR wertet den Vorrang nur beim Verbinden aus (Test 2026-12-19): kurz trennen
+          logf_("psvr2hands: %s Handrolle %s", m_serial.c_str(), vr ? "Vorrang" : "Controller zuerst"); } }
       if (h.valid == 1 && frisch) m_gemeldetT = now;   // Dienst meldet die Hand weiter (auch nur gehalten): nicht ausblenden
       if (h.valid != 1) { m_cur.ok = false; releaseInput(); }
       else if (ctrl) { if (frisch) pushInput(h); }
@@ -257,7 +299,10 @@ class HandDevice : public ITrackedDeviceServerDriver {
             m_prev = m_cur; double d = s.t - m_cur.t;
             Vec3 v{(s.p.x - m_cur.p.x) / d, (s.p.y - m_cur.p.y) / d, (s.p.z - m_cur.p.z) / d};
             Quat c{-m_cur.q.x, -m_cur.q.y, -m_cur.q.z, m_cur.q.w}; Vec3 w = qlog(qmul(s.q, c)); w = {w.x / d, w.y / d, w.z / d};
-            if (std::isfinite(v.x + v.y + v.z + w.x + w.y + w.z)) {
+            const double vb = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+            if (vb > SPRUNG_V && vb * d > SPRUNG_M) {   // Nachtest 2026-12-19: Haengelage -> echte Hand wurde als 13 m/s weitergerechnet, Hand schoss ~30 cm uebers Ziel
+              m_prev.ok = false; m_vf = {0, 0, 0}; m_wf = {0, 0, 0}; m_vel = {0, 0, 0};
+            } else if (std::isfinite(v.x + v.y + v.z + w.x + w.y + w.z)) {
               m_vf = {0.5 * m_vf.x + 0.5 * v.x, 0.5 * m_vf.y + 0.5 * v.y, 0.5 * m_vf.z + 0.5 * v.z};
               m_wf = {0.5 * m_wf.x + 0.5 * w.x, 0.5 * m_wf.y + 0.5 * w.y, 0.5 * m_wf.z + 0.5 * w.z};
             }
@@ -311,8 +356,7 @@ class HandDevice : public ITrackedDeviceServerDriver {
         p.qRotation = {m_dq.w, m_dq.x, m_dq.y, m_dq.z};
         if (gleitet) { p.vecVelocity[0] = v.x; p.vecVelocity[1] = v.y; p.vecVelocity[2] = v.z; }
         else { p.vecVelocity[0] = p.vecVelocity[1] = p.vecVelocity[2] = 0.0; }
-        p.poseIsValid = true; p.result = TrackingResult_Running_OK; m_pose = p;
-        VRServerDriverHost()->TrackedDevicePoseUpdated(m_id, p, sizeof(DriverPose_t)); return;
+        p.poseIsValid = true; p.result = TrackingResult_Running_OK; Melde(p); return;
       }
       m_dispT = -1.0;
       double sp = std::sqrt(m_vel.x * m_vel.x + m_vel.y * m_vel.y + m_vel.z * m_vel.z);
@@ -323,11 +367,14 @@ class HandDevice : public ITrackedDeviceServerDriver {
       p.qRotation = {m_cur.q.w, m_cur.q.x, m_cur.q.y, m_cur.q.z};           // HmdQuaternion_t: w,x,y,z
     }
     p.poseIsValid = ok; p.result = ok ? TrackingResult_Running_OK : TrackingResult_Running_OutOfRange;
-    m_pose = p;
-    VRServerDriverHost()->TrackedDevicePoseUpdated(m_id, p, sizeof(DriverPose_t));
+    Melde(p);
   }
 
  private:
+  void Melde(DriverPose_t &p) {
+    if (nowSeconds() < m_neuBis) { p.deviceIsConnected = false; p.poseIsValid = false; p.result = TrackingResult_Uninitialized; }
+    m_pose = p; VRServerDriverHost()->TrackedDevicePoseUpdated(m_id, p, sizeof(DriverPose_t));
+  }
   // Geraeteklasse des Zielgeraets pruefen (nur echte Controller, keine Basisstation/Tracker); Ergebnis je Index zwischengespeichert.
   bool istController(uint32_t idx) {
     if (idx == m_klasseIdx) return m_klasseOk;
@@ -404,7 +451,7 @@ private:
   DriverPose_t m_pose{};
   struct Samp { double t = 0; Vec3 p{0, 0, 0}; Quat q{0, 0, 0, 1}; bool ok = false; };
   Samp m_cur, m_prev; double m_lat = -1.0; Vec3 m_vf{0, 0, 0}, m_wf{0, 0, 0}, m_dp{0, 0, 0}; Quat m_dq{0, 0, 0, 1}; double m_dispT = -1.0; Vec3 m_vel{0, 0, 0}; uint32_t m_lastSeq = 0; float m_lastPos[3] = {0, 0, 0}, m_lastQuat[4] = {0, 0, 0, 0};
-  int m_stil = 0, m_var = 0; double m_varT = -1.0; bool m_inputAktiv = false; double m_inputT = -1.0;
+  int m_stil = 0, m_var = 0; double m_varT = -1.0; bool m_inputAktiv = false, m_vorrang = false, m_verbunden = false; double m_neuBis = -1.0; double m_inputT = -1.0;
   uint32_t m_otherId = k_unTrackedDeviceIndexInvalid, m_klasseIdx = k_unTrackedDeviceIndexInvalid; bool m_klasseOk = false;
   uint32_t m_ctrlIdx = k_unTrackedDeviceIndexInvalid; double m_ctrlT = -1.0, m_gemeldetT = -1.0; Vec3 m_offP{0, 0, 0}; Quat m_offQ{0, 0, 0, 1};
 };
@@ -415,10 +462,8 @@ class Provider : public IServerTrackedDeviceProvider {
     VR_INIT_SERVER_DRIVER_CONTEXT(ctx);
     if (!openFeed()) logf_("psvr2hands: Shared Memory konnte nicht angelegt werden");
     else if (g_feed) { std::memset(g_feed, 0, sizeof(HandFeed)); }
-    for (int s = 0; s < 2; ++s) {
-      m_hands[s] = new HandDevice(s);
-      VRServerDriverHost()->TrackedDeviceAdded(m_hands[s]->Serial(), TrackedDeviceClass_Controller, m_hands[s]);
-    }
+    logf_("psvr2hands: Treiber bereit, wartet auf Handtracking");   // test_start.ps1 wartet auf diese Zeile
+    for (int s = 0; s < 2; ++s) m_hands[s] = new HandDevice(s);   // angemeldet wird erst, wenn Handtracking laeuft (RunFrame)
     return VRInitError_None;
   }
   void Cleanup() override {
@@ -431,6 +476,15 @@ class Provider : public IServerTrackedDeviceProvider {
   const char *const *GetInterfaceVersions() override { return k_InterfaceVersions; }
   void RunFrame() override {
     HandFeed feed; bool ok = readFeed(feed);
+    const double now = nowSeconds();
+    if (ok && feed.seq != m_seq) { m_seq = feed.seq; m_feedT = now; }
+    augeSymbol(now);
+    if (m_feedT < 0) return;                                        // Handtracking lief noch nie: keine Geraete in SteamVR
+    if (now - m_feedT > ANGEMELDET_S) { for (auto *h : m_hands) if (h) h->Abmelden(); return; }
+    if (!m_hinzu) {
+      m_hinzu = true;
+      for (auto *h : m_hands) if (h) VRServerDriverHost()->TrackedDeviceAdded(h->Serial(), TrackedDeviceClass_Controller, h);
+    }
     TrackedDevicePose_t poses[k_unMaxTrackedDeviceCount];
     VRServerDriverHost()->GetRawTrackedDevicePoses(0.f, poses, k_unMaxTrackedDeviceCount);
     pushHist(poses[k_unTrackedDeviceIndex_Hmd]);
@@ -438,10 +492,34 @@ class Provider : public IServerTrackedDeviceProvider {
     for (int s = 0; s < 2; ++s) if (m_hands[s]) { m_hands[s]->Update(&feed, ok, poses); m_hands[s]->Skelett(); }
   }
   bool ShouldBlockStandbyMode() override { return false; }
-  void EnterStandby() override {}
-  void LeaveStandby() override {}
+  void EnterStandby() override { for (auto *h : m_hands) if (h) h->Ruhe(true); }
+  void LeaveStandby() override { for (auto *h : m_hands) if (h) h->Ruhe(false); }
  private:
+  // Nutzertest 2026-12-24: das Blickgeraet des Toolkits (PSVR2TK-BLICK) setzt kein Statussymbol -> SteamVR zeigt ein graues Sechseck.
+  // Nur Symbolpfade auf unser Auge (icons_zeichnen.py) setzen, sonst nichts an dem Geraet; alle 2 s suchen, bis gefunden.
+  void augeSymbol(double now) {
+    if (m_augeOk || now - m_augeT < 2.0) return;
+    m_augeT = now;
+    for (TrackedDeviceIndex_t i = 1; i < k_unMaxTrackedDeviceCount; ++i) {
+      PropertyContainerHandle_t c = VRProperties()->TrackedDeviceToPropertyContainer(i);
+      char sn[64] = {0}; ETrackedPropertyError err = TrackedProp_Success;
+      VRProperties()->GetStringProperty(c, Prop_SerialNumber_String, sn, sizeof sn, &err);
+      if (err != TrackedProp_Success || std::strcmp(sn, "PSVR2TK-BLICK") != 0) continue;
+      const std::pair<ETrackedDeviceProperty, const char *> icons[] = {
+          {Prop_NamedIconPathDeviceOff_String, "off@2x.png"}, {Prop_NamedIconPathDeviceSearching_String, "searching@2x.png"},
+          {Prop_NamedIconPathDeviceSearchingAlert_String, "searching_alert@2x.png"}, {Prop_NamedIconPathDeviceReady_String, "ready@2x.png"},
+          {Prop_NamedIconPathDeviceReadyAlert_String, "ready_alert@2x.png"}, {Prop_NamedIconPathDeviceNotReady_String, "notready@2x.png"},
+          {Prop_NamedIconPathDeviceStandby_String, "standby@2x.png"}, {Prop_NamedIconPathDeviceStandbyAlert_String, "standby_alert@2x.png"},
+          {Prop_NamedIconPathDeviceAlertLow_String, "alert_low@2x.png"}};
+      int fehler = 0;
+      for (const auto &k : icons)
+        if (VRProperties()->SetStringProperty(c, k.first, (std::string("{psvr2hands}/icons/auge_") + k.second).c_str()) != TrackedProp_Success) ++fehler;
+      logf_("psvr2hands: Augensymbol fuer PSVR2TK-BLICK gesetzt (id %u, Fehler %d)", i, fehler);
+      m_augeOk = true; return;
+    }
+  }
   HandDevice *m_hands[2] = {nullptr, nullptr};
+  uint32_t m_seq = 0; double m_feedT = -1.0, m_augeT = -10.0; bool m_hinzu = false, m_augeOk = false;
 };
 
 Provider g_provider;

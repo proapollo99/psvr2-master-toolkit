@@ -116,18 +116,32 @@ class Retargeter:
 
     # Live-Test 2026-12-19: ein einzeln ganz eingeknickter Finger kam nur mit ~120 Grad Gesamtbeugung an (Faust ~200): MediaPipe misst
     # einzelne stark gebeugte Finger zu flach. Beugung ueber VERST_AB Grad je Gelenk daher verstaerkt, begrenzt auf GRENZE.
-    VERST_AB, VERST = 20.0, {1: 1.15, 2: 1.4, 3: 1.4}
+    # 2026-12-20: 1,4 -> 1,2, weil fingerfit die Beugung genauer misst (Abnahme Faust: kleiner Finger 28 -> 17 Grad Fehler; echte Faeuste gleich).
+    # 2026-12-23 (Nutzer: Faust "weder noch"): Faust kam mit Grund-/Mittelgelenk nur 62-81 Grad an -> 1,55 (offline: 78-96 Grad,
+    # Einzelfinger und Pinch unveraendert). Zuruecknehmen: alte Werte 1,075 / 1,2.
+    VERST_AB, VERST = 20.0, {1: 1.55, 2: 1.55, 3: 1.2}
+    # 4-Kamera-Test 2026-12-23 (Nutzer: "Faust geht fast gar nicht, die einzelnen Finger knicken"): geschlossene Faust kam mit Mittelgelenk
+    # 90-105, Endgelenk nur 15-36 Grad an (schon die Triangulation: 27-36) -> Finger sahen geknickt aus. Die Handerkennung sieht die
+    # verdeckten Fingerspitzen in der Faust kaum; anatomisch beugt das Endgelenk mit etwa 2/3 des Mittelgelenks mit.
+    KOPPLUNG = 2.0 / 3.0
 
-    def gelenk_grenze(self, p, uo, k, f):
+    def gelenk_grenze(self, p, uo, k, f, pb=None):
         """uo (beobachtete Gliedrichtung, Ruheraum) relativ zur Richtung p des (schon begrenzten) Elternglieds auf den erlaubten Bereich
-        begrenzen: Beugen um die Scharnierachse h des Fingers, seitlich = Anteil entlang h."""
+        begrenzen: Beugen um die Scharnierachse h des Fingers, seitlich = Anteil entlang h. pb = beobachtete Elternrichtung: der Winkel
+        wird gegen sie gemessen, damit eine Verstaerkung am Elternglied den Winkel dieses Glieds nicht wieder auffrisst."""
         h = self.achse[f]; p = unit(p-h*(p@h)); fl = None if p is None else unit(kreuz(h, p))   # orthonormale Basis (p, fl, h)
-        if fl is None: return uo
+        m = p if pb is None else unit(pb-h*(pb@h)); ml = None if m is None else unit(kreuz(h, m))
+        if fl is None or ml is None: return uo
         lo, hi, seit = self.GRENZE[k]
-        phi = math.degrees(math.atan2(uo@fl, uo@p)); psi = math.degrees(math.asin(min(1.0, max(-1.0, uo@h))))
+        phi = math.degrees(math.atan2(uo@ml, uo@m)); psi = math.degrees(math.asin(min(1.0, max(-1.0, uo@h))))
         p0, s0 = self.ruhe[f, k]
         if phi-p0 > self.VERST_AB: phi = p0+self.VERST_AB+(phi-p0-self.VERST_AB)*self.VERST[k]
+        if k == 1: self._pip = 0.0       # kein veralteter Wert vom vorigen Finger, falls das Mittelgelenk ohne Messung bleibt
+        if k == 3:   # Endgelenk folgt dem Mittelgelenk (Sehnenkopplung, rund 2/3), ab 40 Grad Mittelgelenk eingeblendet
+            pip = self._pip
+            if pip > 40.0: phi = max(phi, p0 + self.KOPPLUNG * pip * min(1.0, (pip - 40.0) / 30.0))
         phi = min(p0+hi, max(p0+lo, phi)); psi = min(s0+seit, max(s0-seit, psi))
+        if k == 2: self._pip = phi - p0
         a, s = math.radians(phi), math.radians(psi)
         return math.cos(s)*(math.cos(a)*p+math.sin(a)*fl)+math.sin(s)*h
 
@@ -171,9 +185,10 @@ class Retargeter:
                     # Glied um seine Laengsachse (Live-Test 2026-12-13 "Faust bricht die Finger": bis 95 Grad Verdrehung)
                     B = Wo[par]@self.Rr[par].T                                   # Elternbewegung gegenueber Ruhe
                     ur = unit(B@(self.Pr[ch[k+1]]-o)); uo = unit(Q[lm[k+1]]-Q[lm[k]])
+                    beob = uo
                     if ur is not None and uo is not None and lm[0] == 0 and k >= 1 and eltern_dir is not None:
-                        uo = self.gelenk_grenze(eltern_dir, uo, k, CHAINS.index(ch))
-                    eltern_dir = uo
+                        uo = self.gelenk_grenze(eltern_dir, uo, k, CHAINS.index(ch), eltern_beob)
+                    eltern_dir, eltern_beob = uo, beob
                     if ur is not None and uo is not None:
                         Wj = swing(ur, uo)@B@self.Rr[j]
                     else: Wj = Wo[par]@q2m(ql[j])
@@ -185,4 +200,81 @@ class Retargeter:
         d = np.linalg.norm(Q[4]-Q[8])*0.088/max(palm, 0.04)   # auf Normhand (Handflaeche 8,8 cm) skaliert
         pinch = float(np.clip(1-(d-0.015)/0.05, 0, 1))
         grip = float(np.clip((np.mean([beugung(Q, LM[f]) for f in (2, 3, 4)])-70.0)/130.0, 0, 1))   # Beugung Mittel-/Ring-/kleiner Finger
+        self.einzeln_verstaerken(Q, ql)
+        self.faust_halten(Q, ql)
         return dict(pos=pos, quat=m2q(Rc), bone_pos=self.t, bone_quat=ql, pinch=pinch, grip=grip, lm=Q)
+
+    # Headset-Test 2026-12-23 (Nutzer: "beim Faustmachen flippen manche Finger kurz auf ... anatomisch geht das gar nicht"): in der Faust sieht
+    # die Erkennung einzelne verdeckte Finger kurz gestreckt. Sind die drei anderen Langfinger zu, bleibt ein Finger zu, bis er AUF_N Bilder
+    # in Folge deutlich gestreckt gesehen wird (Zeigen/einzelnen Finger strecken geht weiter). Daumen ausgenommen (im Test gut).
+    # Daumen zaehlt mit (Test 2026-12-23), bleibt aber so frei wie der Zeigefinger: Mass ist der Abstand Daumenspitze - Mittelgelenk des
+    # Mittelfingers / Handflaeche (Faust Median 0,55, P90 0,95; offene Hand ~1), seine Beugungssumme trennt Faust und Daumen hoch nicht.
+    FAUST_ZU, FAUST_ANDERE, FAUST_AUF, AUF_N = 130.0, 90.0, 80.0, 5    # Landmark-Beugung (Summe Grad): sicher zu / andere zu / gestreckt; Bilder
+    LOS_F, LOS_N = 2, 5                          # Faust loslassen: so viele Langfinger so viele Bilder klar gestreckt
+    DAUMEN_ZU, DAUMEN_AUF = 0.7, 1.2                                      # Abstand (Handflaechen): sicher angelegt / deutlich abgespreizt
+
+    # Headset-Test 2026-12-23 (Nutzer: "Finger beugen hat bei beiden Haenden nicht funktioniert"): beugt man einen Finger allein, waehrend die
+    # anderen gestreckt sind, erkennt die Handpose-Erkennung oft nur 60-130 Grad Summe statt ~200 -> der Finger wirkt kaum gebeugt.
+    # Dann die Beugung dieses Fingers bis Faktor 1+EINZEL_G verstaerken (offene Finger unter EINZEL_AB bleiben unberuehrt).
+    # Nutzertest 2026-12-24: "nur zu 3/4 biegen ... und dann die Ausrichtung schon voll" -> frueher und staerker verstaerken; unter 40 Grad Totzone.
+    # fp5 nachgerechnet: Teilbeugungen 58-76 Grad werden 83-117 statt 66-86 angezeigt, offene Hand und Faust unveraendert.
+    EINZEL_AB, EINZEL_VOLL, EINZEL_G, EINZEL_ANDERE, EINZEL_MAX = 40.0, 70.0, 1.0, 70.0, 210.0
+
+    def einzeln_verstaerken(self, Q, ql):
+        b = {f: beugung(Q, LM[f]) for f in (1, 2, 3, 4)}
+        for f in (1, 2, 3, 4):
+            if b[f] <= self.EINZEL_AB: continue
+            # gekoppelte Nachbarn (Mittel+Ring, Ring+klein) duerfen mitgebeugt sein: Kontext = der am wenigsten gebeugte andere Finger
+            if min(b[g] for g in b if g != f) > self.EINZEL_ANDERE: continue
+            if f == 1 and np.linalg.norm(Q[4]-Q[8]) < 0.8*np.linalg.norm(Q[9]-Q[0]): continue   # Pinch: Zeigefinger beugt sich zum Daumen, nicht verstaerken
+            k = min(1+self.EINZEL_G*min((b[f]-self.EINZEL_AB)/(self.EINZEL_VOLL-self.EINZEL_AB), 1.0), max(self.EINZEL_MAX/b[f], 1.0))
+            for j in CHAINS[f][1:-1]:
+                d = m2q(q2m(self.q[j]).T@q2m(ql[j])); w = float(np.clip(abs(d[3]), -1, 1)); s = math.sqrt(max(1-w*w, 0.0))
+                if s < 1e-6: continue
+                a = 2*math.acos(w)*k; ax = d[:3]*np.sign(d[3])/s
+                ql[j] = m2q(q2m(self.q[j])@q2m(np.r_[ax*math.sin(a/2), math.cos(a/2)]))
+
+    def faust_halten(self, Q, ql):
+        if not hasattr(self, "_halt"): self._halt = {}; self._auf = {}; self._hb = {}
+        b = {f: beugung(Q, LM[f]) for f in (1, 2, 3, 4)}
+        for f in (1, 2, 3, 4): self._auf[f] = self._auf.get(f, 0) + 1 if b[f] < self.FAUST_AUF else 0
+        # Nutzertest 2026-12-24: Faust umdrehen (Handruecken zu sich) oeffnete sie halb -> einmal erkannte Faust bleibt, bis 2 Finger klar offen sind
+        if all(b[f] > self.FAUST_ZU for f in b): self._faust = True
+        elif sum(self._auf[f] >= self.LOS_N for f in b) >= self.LOS_F: self._faust = False; self._hb = {}
+        faust = getattr(self, "_faust", False)
+        for f in (1, 2, 3, 4):
+            andere_zu = faust or all(b[g] > self.FAUST_ANDERE for g in b if g != f)
+            if not andere_zu or self._auf[f] >= self.AUF_N: self._halt.pop(f, None)
+            if f not in self._halt: self._hb.pop(f, None)
+            # in der Faust die am staerksten geschlossene Stellung halten, nicht die letzte knapp ueber FAUST_ZU (Umdrehen: Beugung sinkt langsam)
+            if b[f] > self.FAUST_ZU and (not faust or b[f] >= self._hb.get(f, 0.0)): self._halt[f] = ql[CHAINS[f]].copy(); self._hb[f] = b[f]
+            elif f in self._halt: ql[CHAINS[f]] = self._halt[f]
+            elif andere_zu and b[f] > self.FAUST_AUF and self._auf[f] == 0:
+                # Nutzertest 2026-12-23 "wenn 4 Finger in Position sind, soll der 5. da auch bleiben": nie sicher zu gesehen (Zeigefinger hinter dem
+                # Daumen) -> Beugung des Nachbarfingers uebernehmen (lokale Drehung gegen Ruhe, in der Faust je Glied ~10 Grad gleich)
+                g = 2 if f == 1 else f-1
+                if b[g] > b[f]:
+                    for j, k in zip(CHAINS[f][1:-1], CHAINS[g][1:-1]): ql[j] = m2q(q2m(self.q[j])@q2m(self.q[k]).T@q2m(ql[k]))
+        d = float(np.linalg.norm(Q[4]-Q[10])/max(np.linalg.norm(Q[9]-Q[0]), 1e-9))
+        self._auf[0] = self._auf.get(0, 0) + 1 if d > self.DAUMEN_AUF else 0
+        if not (faust or all(x > self.FAUST_ANDERE for x in b.values())) or self._auf[0] >= self.AUF_N: self._halt.pop(0, None)
+        elif d < self.DAUMEN_ZU: self._halt[0] = ql[CHAINS[0]].copy()
+        elif 0 in self._halt: ql[CHAINS[0]] = self._halt[0]
+
+    BERUEHR = 0.012                              # m: Abstand der Spitzenknochen, wenn sich Daumen und Zeigefinger beruehren (Fingerdicke)
+
+    def beruehre(self, ql, w):
+        """Pinch am SteamVR-Skelett schliessen: dessen Finger sind laenger als die gemessenen, gleiche Richtungen liessen eine Luecke.
+        Daumen- und Zeigefingergelenke drehen sich anteilig w (0..1) aufeinander zu (zyklischer Koordinatenabstieg, wenige Grad je Gelenk)."""
+        ql = np.array(ql, float); ketten = ((CHAINS[0], 0.7), (CHAINS[1][1:], 0.3))
+        P, R = fk(self.par, self.t, ql); a, b = P[CHAINS[0][-1]], P[CHAINS[1][-1]]; v = b-a; d = float(np.linalg.norm(v))
+        if d <= self.BERUEHR: return ql
+        weg = v/d*(d-self.BERUEHR)*w; ziele = (a+0.7*weg, b-0.3*weg)
+        for (ch, _), ziel in zip(ketten, ziele):
+            for _ in range(4):
+                for k in range(len(ch)-2, -1, -1):
+                    j = ch[k]; P, R = fk(self.par, self.t, ql); u, z = unit(P[ch[-1]]-P[j]), unit(ziel-P[j])
+                    if u is None or z is None: continue
+                    ql[j] = m2q(R[self.par[j]].T@swing(u, z)@R[j])
+                if np.linalg.norm(fk(self.par, self.t, ql)[0][ch[-1]]-ziel) < 0.002: break
+        return ql

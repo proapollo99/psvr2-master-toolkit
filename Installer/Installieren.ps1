@@ -93,15 +93,16 @@ if (-not (Test-Path $drv)) {
 }
 
 # ------------------------------------------------------------------ 2. SteamVR beenden
+$hands = Test-Path -LiteralPath (Join-Path $Here 'HandTracking-Einrichten.ps1')   # nur wenn das Paket Handtracking mitbringt
 Step 2 'SteamVR beenden' 'Treiberdateien lassen sich nur tauschen, solange SteamVR aus ist.'
-if ($doDriver -and (SteamVrRunning) -and -not $PSBoundParameters.ContainsKey('SteamBin')) {
+if (($doDriver -or $hands) -and (SteamVrRunning) -and -not $PSBoundParameters.ContainsKey('SteamBin')) {
     if (Ask 'SteamVR laeuft. Jetzt beenden? (ein laufendes Spiel wird geschlossen)') {
         Get-Process vrmonitor -ErrorAction SilentlyContinue | ForEach-Object { $_.CloseMainWindow() | Out-Null }
         for ($i = 0; $i -lt 30 -and (SteamVrRunning); $i++) { Start-Sleep -Milliseconds 500 }
         Get-Process vrserver, vrcompositor, vrmonitor, vrdashboard, vrwebhelper, vrstartup -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep 2
         Ok 'SteamVR beendet.'
-    } else { Warn 'SteamVR laeuft weiter – der Treiber wird nicht getauscht, nur die App installiert.'; $doDriver = $false }
+    } else { Warn 'SteamVR laeuft weiter – der Treiber wird nicht getauscht, nur die App installiert.'; $doDriver = $false; $hands = $false }
 } else { Ok 'SteamVR ist aus (oder Treiber wird nicht getauscht).' }
 
 # ------------------------------------------------------------------ 3. Dateien entpacken + Sicherung
@@ -202,6 +203,14 @@ if ((Test-Path -LiteralPath $mrJson) -and (Test-Path -LiteralPath (Join-Path $mr
 } else { Warn 'Mixed-Reality-Layer-Dateien fehlen: nicht angemeldet.' }
 $exe = Join-Path $InstallRoot 'App\PSVR2-Master-Toolkit.exe'
 if (Test-Path $exe) { Ok "App installiert: $exe" } else { Fail 'App-Datei fehlt nach dem Kopieren.' }
+if ($hands) {
+    try {
+        $reg = if ($PSBoundParameters.ContainsKey('SteamBin')) { '' } else { $steam }   # Testlauf: keinen Treiber anmelden
+        & (Join-Path $Here 'HandTracking-Einrichten.ps1') -Target (Join-Path $InstallRoot 'HandTracking') -Source (Join-Path $tmp 'HandTracking') -SteamPath $reg
+        Copy-Item -LiteralPath (Join-Path $Here 'HandTracking-Einrichten.ps1') -Destination $InstallRoot -Force
+        Ok 'Handtracking eingerichtet (App: Experimentell > Hand & Finger).'
+    } catch { Fail "Handtracking nicht eingerichtet: $($_.Exception.Message)" }
+}
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 
 # ------------------------------------------------------------------ 6. Verknuepfungen

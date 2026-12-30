@@ -48,6 +48,7 @@ public partial class MainWindow : Window
         if (!args.Any(a => a.StartsWith("--"))) _ = Task.Run(Backups.Prune);   // alte Sicherungen im Hintergrund aufraeumen
         DevRow.Children.Add(_hmd); DevRow.Children.Add(_left); DevRow.Children.Add(_right);
         if (!args.Any(a => a.StartsWith("--"))) Loaded += (_, _) => _ = DeviceLoop();
+        if (!args.Any(a => a.StartsWith("--"))) Loaded += (_, _) => _ = HandTracking.RepairIfNeeded(null);
         int st = Array.IndexOf(args, "--selftest");
         if (st >= 0 && st + 1 < args.Length) Loaded += async (_, _) => await SelfTest(args[st + 1]);
         VrLink.Closing += () =>
