@@ -111,13 +111,18 @@ public static class Foveated
         foreach (var d in dirs)
         {
             var cur = Path.Combine(d.Folder, "openvr_api.dll");
-            if (d.Installed) { File.Copy(ProxyDll, cur, true); AppLog.Info($"{d.Folder}: Modul aktualisiert."); n++; continue; }
+            var ini = Path.Combine(d.Folder, "psvr2_foveated.ini");
+            if (d.Installed)
+            {
+                File.Copy(ProxyDll, cur, true);
+                if (!File.Exists(ini)) File.Copy(DefaultIni, ini);   // nach abgebrochener Installation nachholen
+                AppLog.Info($"{d.Folder}: Modul aktualisiert."); n++; continue;
+            }
             if (!Is64Bit(cur)) { AppLog.Warn($"{d.Folder}: 32-Bit – nicht unterstützt, übersprungen."); continue; }
             var orig = Path.Combine(d.Folder, "openvr_api_orig.dll");
             File.Move(cur, orig);
             try { File.Copy(ProxyDll, cur); }
             catch { File.Move(orig, cur, true); throw; }   // sonst fehlte dem Spiel die openvr_api.dll
-            var ini = Path.Combine(d.Folder, "psvr2_foveated.ini");
             if (!File.Exists(ini)) File.Copy(DefaultIni, ini);
             AppLog.Ok($"{d.Folder}: Modul installiert (Original gesichert als openvr_api_orig.dll).");
             n++;

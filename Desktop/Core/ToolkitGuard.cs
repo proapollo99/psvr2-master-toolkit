@@ -115,6 +115,8 @@ public static class ToolkitGuard
             await Task.Run(() =>
             {
                 if (SteamVr.Running) throw new InvalidOperationException("SteamVR läuft noch – Treiber nicht getauscht. SteamVR beenden und erneut versuchen.");
+                // Waehrend SteamVR beendet wurde, kann Steam den Treiber aktualisiert haben
+                if (!Check().CanReinstall) throw new InvalidOperationException("Treiber hat sich inzwischen geändert – nicht getauscht.");
                 var bk = Path.Combine(Paths.Backups, $"{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}_vor-toolkit-wiederherstellung");
                 Directory.CreateDirectory(bk);
                 File.Copy(Driver, Path.Combine(bk, "driver_playstation_vr2.dll"));

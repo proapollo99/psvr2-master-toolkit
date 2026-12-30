@@ -94,8 +94,7 @@ public static class Backups
         }
         if (w != null)
         {
-            WindowsTweaks.Restore(w);
-            AppLog.Ok("Windows-Einstellungen wiederhergestellt.");
+            if (WindowsTweaks.Restore(w)) AppLog.Ok("Windows-Einstellungen wiederhergestellt.");
         }
         if (b.HasIRacing)
         {

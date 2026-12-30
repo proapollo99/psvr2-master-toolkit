@@ -141,20 +141,22 @@ public static class WindowsTweaks
         else AppLog.Warn("Nicht übernommen (ggf. durch Richtlinie oder Hersteller-Energieplan gesperrt): " + string.Join(", ", rest));
     }
 
-    public static void Restore(State s)
+    /// <summary>false = der gesicherte Energieplan fehlt, seine Werte wurden nicht zurueckgesetzt.</summary>
+    public static bool Restore(State s)
     {
-        if (s == null) return;
+        if (s == null) return true;
         if (s.GameDVR_Enabled is int a) Registry.SetValue(KDvr, "GameDVR_Enabled", a, RegistryValueKind.DWord);
         if (s.AppCaptureEnabled is int b) Registry.SetValue(KCap, "AppCaptureEnabled", b, RegistryValueKind.DWord);
         if (s.AutoGameModeEnabled is int c) Registry.SetValue(KBar, "AutoGameModeEnabled", c, RegistryValueKind.DWord);
-        if (Guid.TryParse(s.PowerScheme, out var ps) && PowerSetActiveScheme(IntPtr.Zero, ref ps) != 0)
+        if (s.PowerScheme != null && !(Guid.TryParse(s.PowerScheme, out var ps) && PowerSetActiveScheme(IntPtr.Zero, ref ps) == 0))
         {
             AppLog.Warn("Gesicherter Energieplan fehlt – USB-, PCIe- und Schlaf-Werte bleiben unverändert.");
-            return;   // sonst landeten sie im gerade aktiven, fremden Plan
+            return false;   // sonst landeten sie im gerade aktiven, fremden Plan
         }
         if (s.UsbSuspendAc is int d) UsbSuspendAc = d;
         if (s.PcieLinkAc is int e) PcieLinkAc = e;
         if (s.SleepAc is int f) SleepAc = f;
+        return true;
     }
 
     public static bool HagsOn => Reg(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode") == 2;
