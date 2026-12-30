@@ -2,6 +2,10 @@
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Daten = Commit-Daten der lokalen Historie.
 
+## [2.14.1] – 2026-12-31
+### Geändert
+- Der eigene Treiber heißt in App und Texten „Gemoddeter Treiber“.
+
 ## [2.14.0] – 2026-12-31
 ### Neu
 - Seite „System“: Umschalter „Gemoddeter Treiber“ / „Original-Treiber“ (PSVR2 Toolkit v1.0.0-experimental-4, Download mit fester Prüfsumme). Beim Original sind die Funktionen ausgegraut, die es nur mit dem gemoddeten Treiber gibt.
