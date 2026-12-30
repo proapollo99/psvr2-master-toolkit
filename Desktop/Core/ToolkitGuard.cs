@@ -1,5 +1,4 @@
 using System.IO;
-using System.IO.Compression;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -31,7 +30,9 @@ public static class ToolkitGuard
         }
     }
     /// <summary>Original-Treiber (PSVR2Toolkit von BnuuySolutions), passend zu den mitgelieferten CAPI-Dateien.</summary>
-    static string OfficialDll => Path.Combine(BuildDir, @"Offiziell\driver_playstation_vr2.dll");
+    static string OfficialZip => Path.Combine(BuildDir, @"Offiziell\PSVR2TK.zip");
+    /// <summary>Sony-Treiber, fuer den beide Toolkit-Treiber gebaut sind (wie in Installieren.ps1).</summary>
+    const string SonyHash = "AA0E1202420FE0014D8CC0634EFD02BA23F7C292EA9099D7BEFB09B4CCFD77E6";
     const string OfficialUrl = "https://github.com/BnuuySolutions/PSVR2Toolkit/releases/download/v1.0.0-experimental-4/PSVR2TK-win64-Windows.zip";
     const string OfficialZipHash = "43496B11BD9056C00FF91E51A0B8A4929025C1C078295597A9D7113BEBE3DF68";
     /// <summary>Ist der Original-Treiber aktiv? Dann wirken unsere Zusatzfunktionen nicht.</summary>
@@ -99,9 +100,10 @@ public static class ToolkitGuard
             return new(TkState.SonyNeu, "Sony hat den PSVR2-Treiber aktualisiert – das Toolkit ist aus. Erst einsetzen, wenn das PSVR2 Toolkit die neue Version unterstützt (Hooks passen sonst nicht).", Level.Bad, false);
         }
         var hash = Hash(Driver);
-        if (inst?.EigenbauHash != null && hash == inst.EigenbauHash)
+        // Auch ohne (aktuellen) Merkzettel erkennen, z. B. wenn die App direkt nach einem Tausch beendet wurde
+        if (hash == inst?.EigenbauHash || (File.Exists(EigenbauDll) && hash == Hash(EigenbauDll)))
         {
-            bool origOk = inst.OrigHash == null || Hash(Orig) == inst.OrigHash;
+            bool origOk = inst?.OrigHash == null || Hash(Orig) == inst.OrigHash;
             // Neuer gebauter Eigenbau vorhanden (z. B. mit Feinabstimmung)? Dann darf aktualisiert werden.
             bool newer = File.Exists(EigenbauDll) && Hash(EigenbauDll) != hash;
             return origOk ? new(TkState.Eigenbau, newer ? "Gemoddeter Treiber aktiv – eine neuere Version liegt bereit." : "Gemoddeter Treiber aktiv (neuester Stand, CAPI offiziell).", Level.Ok, newer)
@@ -112,54 +114,51 @@ public static class ToolkitGuard
     }
 
     /// <summary>Setzt den Eigenbau (wieder) ein bzw. aktualisiert ihn – nur wenn Sonys Treiber unveraendert ist. SteamVR wird dafuer kurz beendet.</summary>
-    public static async Task Reinstall()
+    public static Task Reinstall() => DriverFiles.Exclusive(async () =>
     {
         var st = Check();
         if (!st.CanReinstall) throw new InvalidOperationException("Wiedereinsetzen ist in diesem Zustand nicht sicher: " + st.Text);
-        await Swap(EigenbauDll, () => Check().CanReinstall);
+        await Swap(File.ReadAllBytes(EigenbauDll), () => Check().CanReinstall);
         Register();   // neuen Eigenbau und Sonys Original als "bekannt gut" merken
         AppLog.Ok("Gemoddeter Treiber wieder eingesetzt.");
-    }
+    });
 
-    /// <summary>Umschalten geht nur, solange Sonys Original noch die bekannte Version ist.</summary>
-    static bool CanSwitch()
-    {
-        var st = Check();
-        var orig = Load()?.OrigHash;
-        return st.State is TkState.Eigenbau or TkState.Offiziell or TkState.ErsetztGleicheSony
-            && File.Exists(Orig) && (orig == null || Hash(Orig) == orig);
-    }
+    /// <summary>Umschalten geht nur, solange Sonys Original genau die bekannte Version ist.</summary>
+    static bool CanSwitch() =>
+        Check().State is TkState.Eigenbau or TkState.Offiziell or TkState.ErsetztGleicheSony
+        && File.Exists(Orig) && Hash(Orig) == SonyHash;
 
-    /// <summary>Wechselt zwischen Original-Toolkit und unserem Treiber. Der bisherige Treiber wird vorher gesichert.</summary>
-    public static async Task Use(bool official)
+    /// <summary>Wechselt zwischen Original-Toolkit und gemoddetem Treiber. Der bisherige Treiber wird vorher gesichert.</summary>
+    public static Task Use(bool official) => DriverFiles.Exclusive(async () =>
     {
-        if (!CanSwitch()) throw new InvalidOperationException("Umschalten ist in diesem Zustand nicht sicher: " + Check().Text);
-        if (official)
-        {
-            if (Load()?.OrigHash == null) Register();   // Sonys Version merken, solange unser Treiber noch da ist
-            if (!File.Exists(OfficialDll)) await DownloadOfficial();
-            if (!Signer(OfficialDll).Contains("SignPath")) throw new InvalidOperationException("Original-Treiber ohne gültige Signatur – nicht eingesetzt. Datei löschen und erneut versuchen: " + OfficialDll);
-        }
-        else if (!File.Exists(EigenbauDll)) throw new InvalidOperationException("Gemoddeter Treiber fehlt: " + EigenbauDll);
-        await Swap(official ? OfficialDll : EigenbauDll, CanSwitch);
+        if (!CanSwitch()) throw new InvalidOperationException("Umschalten ist nicht sicher (Sony-Treiber nicht die unterstützte Version oder unbekannter Zustand): " + Check().Text);
+        if (!official && !File.Exists(EigenbauDll)) throw new InvalidOperationException("Gemoddeter Treiber fehlt: " + EigenbauDll);
+        // Erst pruefen und vollstaendig einlesen, dann SteamVR beenden
+        var driver = official ? await OfficialDriver() : File.ReadAllBytes(EigenbauDll);
+        if (official && Load()?.OrigHash == null) Register();   // Sonys Version merken, solange der gemoddete Treiber noch da ist
+        await Swap(driver, CanSwitch);
         if (!official) Register();
         AppLog.Ok(official ? "Original-Treiber (PSVR2 Toolkit) eingesetzt." : "Gemoddeter Treiber eingesetzt.");
-    }
+    });
 
-    static async Task DownloadOfficial()
+    /// <summary>Original-Treiber aus dem gespeicherten Paket; die Pruefsumme wird bei jedem Einsetzen geprueft.</summary>
+    static async Task<byte[]> OfficialDriver()
     {
-        AppLog.Info("Original-Treiber wird von GitHub geladen ...");
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
-        var zip = await http.GetByteArrayAsync(OfficialUrl);
-        if (Convert.ToHexString(SHA256.HashData(zip)) != OfficialZipHash) throw new InvalidOperationException("Download passt nicht zur erwarteten Prüfsumme – nicht verwendet.");
-        using var archive = new ZipArchive(new MemoryStream(zip));
-        var entry = archive.GetEntry("driver_playstation_vr2.dll") ?? throw new InvalidOperationException("Treiber im Download nicht gefunden.");
-        Directory.CreateDirectory(Path.GetDirectoryName(OfficialDll));
-        entry.ExtractToFile(OfficialDll + ".neu", true);
-        File.Move(OfficialDll + ".neu", OfficialDll, true);
+        if (!File.Exists(OfficialZip))
+        {
+            AppLog.Info("Original-Treiber wird von GitHub geladen ...");
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
+            var zip = await http.GetByteArrayAsync(OfficialUrl);
+            DriverFiles.FromVerifiedZip(zip, OfficialZipHash);   // nur Geprueftes speichern
+            Directory.CreateDirectory(Path.GetDirectoryName(OfficialZip));
+            File.WriteAllBytes(OfficialZip + ".neu", zip);
+            File.Move(OfficialZip + ".neu", OfficialZip, true);
+        }
+        try { return DriverFiles.FromVerifiedZip(File.ReadAllBytes(OfficialZip), OfficialZipHash); }
+        catch (InvalidDataException) { File.Delete(OfficialZip); throw; }   // naechster Versuch laedt neu
     }
 
-    static async Task Swap(string source, Func<bool> stillSafe)
+    static async Task Swap(byte[] driver, Func<bool> stillSafe)
     {
         bool wasRunning = SteamVr.Running;
         if (wasRunning) { AppLog.Info("SteamVR wird für den Toolkit-Tausch beendet ..."); await SteamVr.Stop(); }
@@ -170,12 +169,12 @@ public static class ToolkitGuard
                 if (SteamVr.Running) throw new InvalidOperationException("SteamVR läuft noch – Treiber nicht getauscht. SteamVR beenden und erneut versuchen.");
                 // Waehrend SteamVR beendet wurde, kann Steam den Treiber aktualisiert haben
                 if (!stillSafe()) throw new InvalidOperationException("Treiber hat sich inzwischen geändert – nicht getauscht.");
-                var bk = Path.Combine(Paths.Backups, $"{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}_vor-treiberwechsel");
+                var bk = Path.Combine(Paths.Backups, $"{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}_vor-toolkit-wechsel");
                 Directory.CreateDirectory(bk);
                 File.Copy(Driver, Path.Combine(bk, "driver_playstation_vr2.dll"));
                 // Gesichert, jetzt einsetzen: erst daneben kopieren, dann in einem Schritt tauschen –
                 // bei Fehler (Platte voll, SteamVR inzwischen gestartet) bleibt der alte Treiber vollstaendig
-                File.Copy(source, Driver + ".neu", true);
+                File.WriteAllBytes(Driver + ".neu", driver);
                 File.Move(Driver + ".neu", Driver, true);
             });
             _cache = null;
