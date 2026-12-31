@@ -38,7 +38,7 @@ New-Item -ItemType Directory -Force $P, $Out | Out-Null
 
 Say 'App bauen (Release)'
 # Veroeffentlichen statt nur bauen: nur dabei schreibt das SDK die Laufzeit-Suche (zuerst App\dotnet) in die EXE
-& (Join-Path $dotnet 'dotnet.exe') publish (Join-Path $Proj 'Desktop\FramePacer.csproj') -c Release -r win-x64 --self-contained false -o (Join-Path $P 'App') -nologo -v q | Out-Host
+& (Join-Path $dotnet 'dotnet.exe') publish (Join-Path $Proj 'Desktop\FramePacer.csproj') -c Release -r win-x64 --self-contained false -o (Join-Path $P 'App') -p:DebugType=none -p:DebugSymbols=false -nologo -v q | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'Veroeffentlichen der App fehlgeschlagen' }
 Get-ChildItem (Join-Path $P 'App') -Filter *.pdb | Remove-Item -Force
 
@@ -60,6 +60,10 @@ $src = 'PSVR2Toolkit', 'Treiber-Quelle' | ForEach-Object { Join-Path $Proj "Tool
     Where-Object { Test-Path (Join-Path $_ 'out\build\relwithdebinfo\bin\driver_playstation_vr2.dll') } | Select-Object -First 1
 if (-not $src) { throw 'Treiber nicht gebaut: zuerst Toolkit-Eigenbau\build.cmd ausführen.' }
 Copy-Item (Join-Path $src 'out\build\relwithdebinfo\bin\driver_playstation_vr2.dll') $tkT
+# Im DLL-Kopf steht der volle Pfad der .pdb vom Bau-PC: nur den Dateinamen ausliefern (gleiche Laenge)
+$dll = Join-Path $tkT 'driver_playstation_vr2.dll'; $l1 = [Text.Encoding]::GetEncoding(28591)
+$t = [regex]::Replace($l1.GetString([IO.File]::ReadAllBytes($dll)), '[A-Za-z]:\\[^\x00]*\\([^\\\x00]+\.pdb)', { param($m) $m.Groups[1].Value.PadRight($m.Length, [char]0) })
+[IO.File]::WriteAllBytes($dll, $l1.GetBytes($t))
 foreach ($f in 'libcrossipc.dll','libusb-1.0.dll','psvr2_toolkit_capi.dll','psvr2_toolkit_capi_loader.dll','psvr2_toolkit_capi_test.exe','psvr2_toolkit_legacy_ipc_server.exe','SDL3.dll','PSVR2Toolkit.VRCFT.dll','module.json') {
     if (Test-Path (Join-Path $bin $f)) { Copy-Item (Join-Path $bin $f) $tkF } else { Write-Warning "fehlt: $f" }
 }
@@ -91,8 +95,11 @@ if ($HandTracking) {
         Copy-Item $dll (Join-Path $h 'python') -Force
     }
     $req = Join-Path $h "requirements.txt"; (Get-Content $req) -notmatch "^piper-tts" | Set-Content $req -Encoding ASCII
-    & (Join-Path $Python 'python.exe') -m pip install --disable-pip-version-check --only-binary=:all: --target (Join-Path $h 'site-packages') -r $req | Out-Host
+    & (Join-Path $Python 'python.exe') -m pip install --disable-pip-version-check --only-binary=:all: --no-compile --target (Join-Path $h 'site-packages') -r $req | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Python-Pakete nicht geladen (Netz vorhanden?). Kein Paket erzeugt.' }
+    # Startprogramme und Zwischendateien von pip enthalten Pfade des Bau-PCs (auch den Benutzernamen)
+    Remove-Item (Join-Path $h 'site-packages\bin') -Recurse -Force -ErrorAction SilentlyContinue
+    Get-ChildItem (Join-Path $h 'site-packages') -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
 }
 
 Say 'payload.zip packen'
